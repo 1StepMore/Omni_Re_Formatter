@@ -44,6 +44,7 @@ if ([int]$Parts[0] -lt 3 -or ([int]$Parts[0] -eq 3 -and [int]$Parts[1] -lt 13)) 
     Write-Err2 "Python >= 3.13 required, got $VersionRaw"
     exit 1
 }
+Write-Ok2 "Python $(& $PythonExe -c 'import platform; print(platform.python_version())')"
 if ($CheckOnly) { Write-Ok2 "CHECK-ONLY: Python $VersionRaw found (no uv); venv creation skipped."; exit 0 }
 
 if (-not (Test-Path '.venv')) { & $PythonExe -m venv .venv }
