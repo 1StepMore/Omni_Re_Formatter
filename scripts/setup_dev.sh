@@ -38,6 +38,7 @@ fi
   echo "ERROR: Python >= 3.13 required ($("$PY" -V))." >&2
   exit 1
 }
+echo "[OK] Python $("$PY" -c 'import platform; print(platform.python_version())')"
 if [ "$CHECK_ONLY" = "1" ]; then
   echo "[CHECK-ONLY] $("$PY" -V) found (no uv); venv creation skipped."
   exit 0
