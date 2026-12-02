@@ -1,4 +1,4 @@
-"""ORF MCP Server (standard mcp library, mcp 1.27.2).
+"""ORF MCP Server (standard mcp library, mcp 2.x).
 
 This module is the Agent-facing MCP entry point for Omni-Re-Formatter. It
 exposes 6 tools (apply_md, apply_xliff, batch_convert, detect_format, info,
@@ -17,8 +17,8 @@ The module is split into three layers, in order:
    the canonical in-process API. Tests import these directly. The standard
    MCP server below wraps them via the ``_TOOL_DISPATCH`` table.
 
-3. **Standard MCP server**: uses ``mcp.server.Server`` +
-   ``mcp.server.stdio.stdio_server`` (mcp 1.27.2) — the replacement for the
+3. **Standard MCP server**: uses ``mcp.server.Server`` (callback API) +
+   ``mcp.server.stdio.stdio_server`` (mcp 2.x) — the replacement for the
    now-removed standalone ``fastmcp`` dependency which has a stdio transport
    bug. ``python -m orf.mcp.server`` starts the stdio transport and blocks
    until EOF on stdin.
@@ -79,10 +79,7 @@ from orf.mcp.health import start_health_server as _orf_health_start
 # E2E tests that patch ``orf.mcp.server.PathValidator.validate``.
 from orf.mcp.security import PathValidator  # noqa: F401
 
-# ─── Standard MCP server (mcp 1.27.2) ─────────────────────────────────
-
-
-server: Server = Server("orf-mcp")
+# ─── Standard MCP server (mcp 2.x callback API) ────────────────────────
 
 
 _TOOL_DISPATCH: dict[str, Any] = {
@@ -96,7 +93,20 @@ _TOOL_DISPATCH: dict[str, Any] = {
 }
 
 
-@server.list_tools()
+class _Tool(types.Tool):
+    """``mcp.types.Tool`` with the 1.x camelCase attribute name.
+
+    mcp 2.x renamed the model fields to snake_case (``input_schema``) while
+    keeping the wire alias (``inputSchema``). Tests (and external callers)
+    read ``tool.inputSchema`` directly, so expose it as a read-only
+    property. The serialised wire shape is unchanged.
+    """
+
+    @property
+    def inputSchema(self) -> dict[str, Any]:  # noqa: N802 (MCP wire name)
+        return self.input_schema
+
+
 async def _list_tools() -> list[types.Tool]:
     """Advertise the 6 ORF MCP tools to the client.
 
@@ -110,7 +120,7 @@ async def _list_tools() -> list[types.Tool]:
     ``MCP_SHARED_SECRET``.
     """
     return [
-        types.Tool(
+        _Tool(
             name="apply_md",
             description=(
                 "Convert MD to target format. Images (from OPP images.json) are "
@@ -120,7 +130,7 @@ async def _list_tools() -> list[types.Tool]:
                 "markdown are decoded and placed inline in the output document by "
                 "Pandoc."
             ),
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {
                     "input_md": {
@@ -217,7 +227,7 @@ async def _list_tools() -> list[types.Tool]:
                 ],
             },
         ),
-        types.Tool(
+        _Tool(
             name="apply_xliff",
             description=(
                 "Apply XLIFF translation to original document with optional image "
@@ -225,7 +235,7 @@ async def _list_tools() -> list[types.Tool]:
                 "exclusive). Image placements must use data_base64 — file_path is "
                 "rejected (C4 fix)."
             ),
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {
                     "input_file": {
@@ -275,10 +285,10 @@ async def _list_tools() -> list[types.Tool]:
                 "required": ["input_file", "xliff_path", "output_path", "format"],
             },
         ),
-        types.Tool(
+        _Tool(
             name="batch_convert",
             description="Batch convert MD files in a directory to a target format.",
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {
                     "input_dir": {
@@ -298,10 +308,10 @@ async def _list_tools() -> list[types.Tool]:
                 "required": ["input_dir", "target_format"],
             },
         ),
-        types.Tool(
+        _Tool(
             name="detect_format",
             description="Detect document format using magic bytes detection.",
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {
                     "file_path": {
@@ -312,10 +322,10 @@ async def _list_tools() -> list[types.Tool]:
                 "required": ["file_path"],
             },
         ),
-        types.Tool(
+        _Tool(
             name="info",
             description="Get document information (format, size, resource count, manifest status).",
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {
                     "file_path": {
@@ -326,22 +336,22 @@ async def _list_tools() -> list[types.Tool]:
                 "required": ["file_path"],
             },
         ),
-        types.Tool(
+        _Tool(
             name="ping",
             description="Health check endpoint. Returns module name and version.",
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {},
             },
         ),
-        types.Tool(
+        _Tool(
             name="get_capabilities",
             description=(
                 "Return ORF module capabilities: supported MD output formats (16), "
                 "XLIFF backfill formats (5), input formats, and the list of available "
                 "MCP tools. Use this to discover what the server can do at runtime."
             ),
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {
                     "auth_token": {
@@ -354,7 +364,6 @@ async def _list_tools() -> list[types.Tool]:
     ]
 
 
-@server.call_tool()
 async def _call_tool(name: str, arguments: dict) -> list[types.ContentBlock]:
     """Dispatch an MCP tool call to the matching in-process function alias.
 
@@ -363,12 +372,12 @@ async def _call_tool(name: str, arguments: dict) -> list[types.ContentBlock]:
     shape regardless of the underlying tool.
 
     Any exception raised by the alias propagates out of this handler; the
-    standard ``mcp`` library catches it (because we run with
-    ``raise_exceptions=False`` in ``_amain``) and surfaces it to the
-    client as an ``isError=True`` response with the exception message.
-    Tools that want to return a structured error payload instead of a
-    traceback should catch their own exceptions and return a JSON string
-    with ``success=False`` — which is what all six aliases already do.
+    ``_on_call_tool`` adapter (mcp 2.x callback API) catches it and
+    surfaces it to the client as an ``isError=True`` response with the
+    exception message. Tools that want to return a structured error
+    payload instead of a traceback should catch their own exceptions and
+    return a JSON string with ``success=False`` — which is what all six
+    aliases already do.
     """
     if name not in _TOOL_DISPATCH:
         record_request_from_arguments(
@@ -419,6 +428,36 @@ async def _call_tool(name: str, arguments: dict) -> list[types.ContentBlock]:
             duration_ms=timer.seconds() * 1000.0,
         )
         return [types.TextContent(type="text", text=result)]
+
+
+async def _on_list_tools(_ctx: Any, _params: Any) -> types.ListToolsResult:
+    """mcp 2.x callback: wrap ``_list_tools`` in a ``ListToolsResult``."""
+    return types.ListToolsResult(tools=await _list_tools())
+
+
+async def _on_call_tool(
+    _ctx: Any, params: types.CallToolRequestParams,
+) -> types.CallToolResult:
+    """mcp 2.x callback: wrap ``_call_tool`` in a ``CallToolResult``.
+
+    Exceptions are converted to an ``isError=True`` result, matching the
+    1.x ``raise_exceptions=False`` behaviour.
+    """
+    try:
+        content = await _call_tool(params.name, params.arguments or {})
+        return types.CallToolResult(content=content, is_error=False)
+    except Exception as exc:
+        return types.CallToolResult(
+            content=[types.TextContent(type="text", text=f"{type(exc).__name__}: {exc}")],
+            is_error=True,
+        )
+
+
+server: Server = Server(
+    "orf-mcp",
+    on_list_tools=_on_list_tools,
+    on_call_tool=_on_call_tool,
+)
 
 
 def _orf_classify_status(payload: Any) -> str:
