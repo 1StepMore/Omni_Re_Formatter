@@ -66,9 +66,6 @@ MCP server):
   - `data_specialist.py` (XLSX/CSV/JSON)
   - `markup_specialist.py` (XML/HTML)
   - `email_specialist.py` (EML/MSG)
-- `src/orf/workflow/hitl_approval.py` — HITL (Human-in-the-Loop) approval
-  for high-risk operations: files >100MB, S3/Azure uploads, error
-  recovery strategy `MANUAL_INTERVENTION`.
 
 To run a Foreman-driven batch:
 ```bash
@@ -102,6 +99,3 @@ python -c "from orf.agents.foreman import ForemanAgent; \
   provides thread-safe MD5 dedup for direct callers that materialize
   images; the backfill channels rely on pandoc/format-native embedding
   and do not route through it. Tests and external callers use it directly.
-- **HITL**: ForemanAgent operations on files >100MB, cloud uploads,
-  and `MANUAL_INTERVENTION` recovery strategies all require human
-  approval before proceeding.

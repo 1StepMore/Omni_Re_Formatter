@@ -233,18 +233,6 @@ ORF has a built-in complete Agent orchestration system that automatically routes
 - **EmailSpecialist**: eml, msg
 - **Error Recovery**: error-code-based automatic recovery strategies (ABORT / SKIP / RETRY / MANUAL_INTERVENTION / FALLBACK)
 
-### Human-in-the-Loop (HITL) Approval
-
-Provides human approval workflow for high-risk operations:
-
-| Scenario | Risk Level | Approval Required |
-|----------|------------|------------------|
-| File > 100MB | HIGH | ✅ |
-| Cloud upload (S3/Azure) | HIGH | ✅ |
-| Manual intervention recovery | LIMITED | ✅ |
-| File > 500MB | UNACCEPTABLE | ✅ |
-| Standard operation | LOW | ❌ |
-
 ### Audit Trail
 
 All operations are logged to `logs/audit_{date}.log`, each entry containing:
@@ -303,15 +291,14 @@ src/orf/
 │       ├── data_specialist.py      # xlsx/csv/json
 │       ├── markup_specialist.py    # xml/html
 │       └── email_specialist.py     # eml/msg
-├── workflow/         # Workflow engine
-│   └── hitl_approval.py  # Human approval workflow
+├── workflow/         # Workflow package
 ├── logging/          # Logging system (includes audit trail)
 └── error_handlers/   # Error handling and recovery strategies
 ```
 
 ## Project Status (v0.4.17)
 
-- **Agent-Oriented Architecture**: MCP Server + Foreman/Specialist + HITL approval
+- **Agent-Oriented Architecture**: MCP Server + Foreman/Specialist
 - **Precise Image Positioning**: supports position-based image backfill for DOCX/PPTX/HTML/EPUB
 - **MCP Tools**: 6 type-safe Agent tools (Pydantic model validation)
 - **Path Security**: PathValidator prevents directory traversal

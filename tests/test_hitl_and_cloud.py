@@ -1,17 +1,12 @@
-"""End-to-end tests for HITL approval flow and cloud storage mocks.
+"""End-to-end tests for cloud storage mocks.
 
-Covers three categories:
+Covers two categories:
 
-1. **HITL Approval Flow** — verifies that the Human-in-the-Loop approval
-   workflow correctly classifies operations by risk level, accepts/rejects
-   approval decisions, and exposes the pending-approval list. These tests
-   use the *real* ``HITLApproval`` class (no mocks for the unit under test).
-
-2. **S3 with moto** — verifies the production ``S3ResourceClient`` works
+1. **S3 with moto** — verifies the production ``S3ResourceClient`` works
    end-to-end against an in-memory AWS S3 mock provided by ``moto``.
    No real AWS credentials are required.
 
-3. **Azure with AsyncMock** — verifies the Azure Blob Storage SDK can be
+2. **Azure with AsyncMock** — verifies the Azure Blob Storage SDK can be
    driven through async mocks without contacting real Azure. The
    production ``AzureBlobResourceClient`` uses the *sync* ``BlobServiceClient``
    so it is exercised with ``MagicMock`` for the production-code path; we
@@ -23,7 +18,6 @@ No production code is modified by this test file.
 
 from __future__ import annotations
 
-import asyncio
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -33,202 +27,10 @@ from moto import mock_aws
 
 from orf.cloud.azure_blob_client import AzureBlobResourceClient
 from orf.cloud.s3_client import S3ResourceClient
-from orf.workflow.hitl_approval import (
-    ApprovalRequest,
-    ApprovalResult,
-    HITLApproval,
-    Operation,
-    RiskLevel,
-)
-
-
-# ---------------------------------------------------------------------------
-# Shared event-loop fixture
-# ---------------------------------------------------------------------------
-#
-# The HITL module's ``ApprovalRequest.requested_at`` default factory calls
-# ``asyncio.get_event_loop().time()``; on Python 3.13 this raises
-# ``RuntimeError`` if no current event loop exists, and ``asyncio.run``
-# closes its loop on completion.  We re-establish a fresh loop on every
-# test that needs one.
-
-
-@pytest.fixture(autouse=True)
-def _ensure_event_loop():
-    try:
-        loop = asyncio.get_event_loop()
-        if loop.is_closed():
-            raise RuntimeError("loop closed")
-    except RuntimeError:
-        asyncio.set_event_loop(asyncio.new_event_loop())
 
 
 # =============================================================================
-# 1. HITL Approval Flow
-# =============================================================================
-
-
-class TestHITLApprovalFlow:
-    """End-to-end tests for the HITL approval workflow.
-
-    These tests use the real ``HITLApproval`` class (no mocks) and verify
-    that the four documented risk scenarios trigger the correct approval
-    behaviour, that ``resolve_approval`` returns well-formed results for
-    both approve and reject paths, and that ``get_pending_approvals``
-    exposes the right view of in-flight requests.
-    """
-
-    def setup_method(self):
-        self.hitl = HITLApproval()
-
-    # ------------------------------------------------------------------
-    # needs_approval — required scenarios
-    # ------------------------------------------------------------------
-
-    def test_file_above_100mb_requires_approval(self):
-        """A 150MB file should require HITL approval (HIGH risk)."""
-        op = Operation(
-            operation_type="convert",
-            file_path="/tmp/big.bin",
-            file_size_mb=150.0,
-        )
-        assert self.hitl.needs_approval(op) is True
-        # Sanity: the risk is also HIGH (not UNACCEPTABLE) at 150MB.
-        assert self.hitl._assess_risk(op) == RiskLevel.HIGH
-
-    def test_file_above_500mb_unacceptable_risk(self):
-        """A 600MB file should be UNACCEPTABLE risk and require approval."""
-        op = Operation(
-            operation_type="convert",
-            file_path="/tmp/huge.bin",
-            file_size_mb=600.0,
-        )
-        assert self.hitl.needs_approval(op) is True
-        assert self.hitl._assess_risk(op) == RiskLevel.UNACCEPTABLE
-
-        # And the resulting approval request should carry the same risk.
-        req = self.hitl.create_approval_request(op)
-        assert req.risk_level == RiskLevel.UNACCEPTABLE
-        assert "too large" in req.reason.lower()
-
-    def test_manual_intervention_recovery_requires_approval(self):
-        """recovery_strategy='manual_intervention' should require approval (LIMITED)."""
-        op = Operation(
-            operation_type="convert",
-            file_path="/tmp/x.docx",
-            file_size_mb=10.0,
-            recovery_strategy="manual_intervention",
-        )
-        assert self.hitl.needs_approval(op) is True
-        assert self.hitl._assess_risk(op) == RiskLevel.LIMITED
-
-        req = self.hitl.create_approval_request(op)
-        assert req.risk_level == RiskLevel.LIMITED
-        assert "manual_intervention" in req.reason
-
-    def test_cloud_target_s3_requires_approval(self):
-        """Cloud target=s3 should require approval (HIGH risk)."""
-        op = Operation(
-            operation_type="upload",
-            file_path="/tmp/x.docx",
-            file_size_mb=10.0,
-            target="s3",
-        )
-        assert self.hitl.needs_approval(op) is True
-        assert self.hitl._assess_risk(op) == RiskLevel.HIGH
-
-    def test_cloud_target_azure_requires_approval(self):
-        """Cloud target=azure should require approval (HIGH risk)."""
-        op = Operation(
-            operation_type="upload",
-            file_path="/tmp/x.docx",
-            file_size_mb=10.0,
-            target="azure",
-        )
-        assert self.hitl.needs_approval(op) is True
-        assert self.hitl._assess_risk(op) == RiskLevel.HIGH
-
-    # ------------------------------------------------------------------
-    # approve / reject via resolve_approval
-    # ------------------------------------------------------------------
-
-    def test_approve_approval_request_returns_approved_result(self):
-        """Approving a pending request should return an approved ``ApprovalResult``."""
-        op = Operation(
-            operation_type="upload",
-            file_path="/tmp/big.docx",
-            file_size_mb=200.0,
-            target="s3",
-        )
-        self.hitl.create_approval_request(op)
-        request_id = "upload:/tmp/big.docx"
-        assert request_id in self.hitl._pending_approvals
-
-        result = self.hitl.resolve_approval(
-            request_id, approved=True, approver="alice"
-        )
-
-        assert isinstance(result, ApprovalResult)
-        assert result.approved is True
-        assert result.approver == "alice"
-        assert result.decided_at is not None
-        # The request should be removed from pending once resolved.
-        assert request_id not in self.hitl._pending_approvals
-        # And stored in the results ledger.
-        assert self.hitl._approval_results[request_id] is result
-
-    def test_reject_approval_request_returns_rejected_result(self):
-        """Rejecting a pending request should return a rejected ``ApprovalResult``."""
-        op = Operation(
-            operation_type="convert",
-            file_path="/tmp/critical.docx",
-            file_size_mb=50.0,
-            recovery_strategy="manual_intervention",
-        )
-        self.hitl.create_approval_request(op)
-        request_id = "convert:/tmp/critical.docx"
-        assert request_id in self.hitl._pending_approvals
-
-        result = self.hitl.resolve_approval(
-            request_id, approved=False, approver="bob"
-        )
-
-        assert isinstance(result, ApprovalResult)
-        assert result.approved is False
-        assert result.approver == "bob"
-        assert result.decided_at is not None
-        # Rejected requests are also removed from pending.
-        assert request_id not in self.hitl._pending_approvals
-        assert self.hitl._approval_results[request_id] is result
-
-    def test_get_pending_approvals_returns_list(self):
-        """``get_pending_approvals`` should expose all in-flight requests."""
-        assert self.hitl.get_pending_approvals() == []
-
-        ops = [
-            Operation(
-                operation_type="upload",
-                file_path=f"/tmp/file_{i}.docx",
-                file_size_mb=200.0,
-                target="s3",
-            )
-            for i in range(3)
-        ]
-        for op in ops:
-            self.hitl.create_approval_request(op)
-
-        pending = self.hitl.get_pending_approvals()
-        assert isinstance(pending, list)
-        assert len(pending) == 3
-        assert all(isinstance(p, ApprovalRequest) for p in pending)
-
-        # Resolving one should drop it from the pending list.
-        self.hitl.resolve_approval("upload:/tmp/file_1.docx", approved=True)
-        assert len(self.hitl.get_pending_approvals()) == 2
-
-
-# =============================================================================
-# 2. S3 with moto (real production S3ResourceClient + in-memory AWS mock)
+# 1. S3 with moto (real production S3ResourceClient + in-memory AWS mock)
 # =============================================================================
 
 
@@ -341,7 +143,7 @@ class TestS3WithMoto:
 
 
 # =============================================================================
-# 3. Azure with AsyncMock
+# 2. Azure with AsyncMock
 # =============================================================================
 
 
