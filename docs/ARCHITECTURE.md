@@ -64,7 +64,7 @@ src/orf/
 │       ├── data_specialist.py   # xlsx/csv/json
 │       ├── markup_specialist.py # xml/html
 │       └── email_specialist.py  # eml/msg
-├── workflow/                    # HITL approval flow
+├── workflow/                    # Workflow package
 ├── logging/                     # Structured JSON logs + audit
 ├── error_handlers/              # Error codes + recovery strategies
 └── cli.py                       # Click CLI (apply-md, apply-xliff, convert-batch, info)
@@ -330,7 +330,7 @@ values:
 - **SIMPLE:** one file, one format, default options. Direct channel call.
 - **MODERATE:** batch conversion, image sidecar, custom template. Parallel
   channel calls via `ThreadPoolExecutor`.
-- **COMPLEX:** multi-document pipeline, cross-format, or HITL-required.
+- **COMPLEX:** multi-document pipeline or cross-format.
   Decomposed into sub-jobs; each sub-job routed to a specialist.
 
 ### 5.3 Error recovery
@@ -344,7 +344,7 @@ Every error has a `recovery_strategy` field, and the foreman acts on it
 | `SKIP` | Skip the failing sub-task, continue with the rest |
 | `RETRY` | Re-attempt with exponential backoff (3 attempts) |
 | `FALLBACK` | Use a fallback engine (e.g., pandoc-laTeX instead of weasyprint) |
-| `MANUAL_INTERVENTION` | Pause, queue for HITL approval (see §7) |
+| `MANUAL_INTERVENTION` | Pause and surface the failure for manual handling |
 
 ### 5.4 Why an agent layer at all?
 
