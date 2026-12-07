@@ -10,6 +10,7 @@ if importlib.util.find_spec("weasyprint") is None:
     sys.modules["weasyprint"] = MagicMock()
 
 import pytest
+from conftest import write_minimal_artifact
 from orf.channels.md2pdf import MD2PDFConverter
 from orf.converters.base import ConversionResult
 
@@ -55,9 +56,12 @@ class TestMD2PDFConverter:
         from orf.converters.options import ConverterOptions
 
         output = tmp_path / "output.pdf"
-        mock_run.return_value = MagicMock(
-            returncode=0, stdout="", stderr=""
-        )
+
+        def fake_run(cmd, **kwargs):
+            write_minimal_artifact(cmd[cmd.index("-o") + 1], "pdf")
+            return MagicMock(returncode=0, stdout="", stderr="")
+
+        mock_run.side_effect = fake_run
 
         converter = MD2PDFConverter()
         result = converter.convert(sample_md, output, ConverterOptions(engine="pandoc"))
@@ -83,8 +87,11 @@ class TestMD2PDFConverter:
         mock_md2html_instance.convert.return_value = MagicMock(success=True)
         mock_md2html_class.return_value = mock_md2html_instance
 
-        # Mock WeasyPrint HTML
+        # Mock WeasyPrint HTML, but still materialize the PDF it would write
         mock_weasyprint_instance = MagicMock()
+        mock_weasyprint_instance.write_pdf.side_effect = (
+            lambda path: write_minimal_artifact(path, "pdf")
+        )
         mock_weasyprint_html.return_value = mock_weasyprint_instance
 
         from orf.converters.options import ConverterOptions

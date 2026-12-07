@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+from orf.converters.artifact_validator import validate_artifact
 from orf.converters.base import BaseConverter, ConversionResult
 from orf.logging import get_logger
 from orf.converters.options import ConverterOptions
@@ -87,6 +88,15 @@ class MD2PDFConverter(BaseConverter):
             if result.stderr:
                 logger.warning(f"Pandoc stderr: {result.stderr}")
 
+            artifact_ok, artifact_errors = validate_artifact(output_path, "pdf")
+            if not artifact_ok:
+                logger.error("PDF artifact validation failed: %s", artifact_errors)
+                return ConversionResult(
+                    output_path=output_path,
+                    success=False,
+                    errors=artifact_errors,
+                )
+
             return ConversionResult(
                 output_path=output_path,
                 success=True,
@@ -154,6 +164,15 @@ class MD2PDFConverter(BaseConverter):
                 html_path.unlink()
             except OSError as exc:
                 logger.warning("Failed to remove intermediate HTML %s: %s", html_path, exc)
+
+            artifact_ok, artifact_errors = validate_artifact(output_path, "pdf")
+            if not artifact_ok:
+                logger.error("PDF artifact validation failed: %s", artifact_errors)
+                return ConversionResult(
+                    output_path=output_path,
+                    success=False,
+                    errors=artifact_errors,
+                )
 
             return ConversionResult(
                 output_path=output_path,

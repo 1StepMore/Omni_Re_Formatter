@@ -26,6 +26,7 @@ from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
+from conftest import write_minimal_artifact
 
 from orf.channels.md2pptx import MD2PPTXConverter, _md2pptx_install_hint
 from orf.converters.base import ConversionResult
@@ -97,7 +98,7 @@ class TestMd2PptxPreFlight:
 
         def fake_run(cmd, **kwargs):
             calls.append(cmd)
-            Path(cmd[2]).write_bytes(b"fake pptx")
+            write_minimal_artifact(cmd[2], "pptx")
             return CompletedProcess(cmd, 0, stdout="ok", stderr="")
 
         monkeypatch.setattr(md2pptx_mod.shutil, "which", fake_which)
@@ -126,7 +127,7 @@ class TestMd2PptxPreFlight:
         def fake_run(cmd, **kwargs):
             calls.append(cmd)
             idx = cmd.index("-o")
-            Path(cmd[idx + 1]).write_bytes(b"fake pptx")
+            write_minimal_artifact(cmd[idx + 1], "pptx")
             return CompletedProcess(cmd, 0, stdout="", stderr="")
 
         monkeypatch.setattr(md2pptx_mod.shutil, "which", fake_which)

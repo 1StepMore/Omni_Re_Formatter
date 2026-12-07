@@ -28,6 +28,22 @@ def sample_md(tmp_path: Path) -> Path:
     return md_file
 
 
+def _fake_pandoc_success(output: Path):
+    """Write a structurally valid DOCX where pandoc would, then report rc=0."""
+
+    def _side_effect(cmd, **kwargs):
+        target = Path(cmd[cmd.index("-o") + 1])
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # python-docx is not a runtime dependency of ORF, so CI has no `docx`
+        # module; build the package with the shared conftest helper instead.
+        from conftest import write_minimal_artifact
+
+        write_minimal_artifact(target, "docx")
+        return MagicMock(returncode=0, stdout="", stderr="")
+
+    return _side_effect
+
+
 class TestMD2DOCXConverter:
     def test_supported_format(self):
         converter = MD2DOCXConverter()
@@ -51,9 +67,7 @@ class TestMD2DOCXConverter:
     @patch("subprocess.run")
     def test_convert_success(self, mock_run, sample_md: Path, tmp_path: Path):
         output = tmp_path / "output.docx"
-        mock_run.return_value = MagicMock(
-            returncode=0, stdout="", stderr=""
-        )
+        mock_run.side_effect = _fake_pandoc_success(output)
 
         converter = MD2DOCXConverter()
         result = converter.convert(sample_md, output)
@@ -76,7 +90,7 @@ class TestMD2DOCXConverter:
         output = tmp_path / "output.docx"
         template = tmp_path / "template.docx"
         template.touch()
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.side_effect = _fake_pandoc_success(output)
 
         converter = MD2DOCXConverter(reference_docx=template)
         result = converter.convert(sample_md, output)

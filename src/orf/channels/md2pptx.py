@@ -9,6 +9,7 @@ from pathlib import Path
 from logging import Logger
 from typing import Optional
 
+from orf.converters.artifact_validator import validate_artifact
 from orf.converters.base import BaseConverter, ConversionResult
 from orf.parsers.manifest import Manifest
 from orf.parsers.frontmatter import FrontmatterMetadata
@@ -94,6 +95,14 @@ class MD2PPTXConverter(BaseConverter):
                 cmd, capture_output=True, text=True, timeout=60
             )
             result.check_returncode()
+            artifact_ok, artifact_errors = validate_artifact(output_path, "pptx")
+            if not artifact_ok:
+                logger.error("PPTX artifact validation failed: %s", artifact_errors)
+                return ConversionResult(
+                    output_path=output_path,
+                    success=False,
+                    errors=artifact_errors,
+                )
             return ConversionResult(
                 output_path=output_path,
                 success=True,
@@ -209,6 +218,15 @@ class MD2PPTXConverter(BaseConverter):
                 )
             if result.stderr:
                 logger.warning(f"md2pptx stderr: {result.stderr}")
+
+            artifact_ok, artifact_errors = validate_artifact(output_path, "pptx")
+            if not artifact_ok:
+                logger.error("PPTX artifact validation failed: %s", artifact_errors)
+                return ConversionResult(
+                    output_path=output_path,
+                    success=False,
+                    errors=artifact_errors,
+                )
 
             return ConversionResult(
                 output_path=output_path,

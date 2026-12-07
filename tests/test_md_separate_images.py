@@ -11,11 +11,11 @@ base64 preprocessing that lets Pandoc embed images.
 """
 
 import json
-import zipfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from conftest import write_minimal_artifact
 
 from orf.channels.md2docx import MD2DOCXConverter
 from orf.converters.options import ConverterOptions
@@ -43,16 +43,9 @@ End of document.
     return md_path
 
 
-def _fake_pandoc_success(output_path: Path, cmd, **kwargs):
+def _fake_pandoc_success(output_path: Path, cmd=None, **kwargs):
     """Create a minimal DOCX at output_path to simulate pandoc success."""
-    with zipfile.ZipFile(output_path, "w") as zf:
-        zf.writestr(
-            "word/document.xml",
-            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-            '<w:body><w:p><w:r><w:t>Test content</w:t></w:r></w:p></w:body>'
-            '</w:document>',
-        )
+    write_minimal_artifact(output_path, "docx")
     result = MagicMock()
     result.returncode = 0
     result.stdout = ""
