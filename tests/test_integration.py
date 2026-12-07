@@ -11,6 +11,7 @@ from unittest.mock import patch, MagicMock
 
 import pytest
 from click.testing import CliRunner
+from conftest import write_minimal_artifact
 
 from orf.cli import main
 
@@ -110,12 +111,17 @@ def test_full_pipeline_opp_ol_orf(runner, tmp_path: Path, mock_frontmatter_md):
     3. ORF converting translated MD → target format
     """
     with patch("subprocess.run") as mock_run:
-        # Setup mock OPP output
-        mock_run.return_value = MagicMock(
-            returncode=0,
-            stdout=json.dumps({"status": "success", "outputs": ["spec.md", "spec_manifest.json"]}),
-            stderr="",
-        )
+        # Setup mock OPP output; the converter's backend must really write the
+        # DOCX it claims to have produced (artifact validation reopens it).
+        def fake_run(cmd, **kwargs):
+            write_minimal_artifact(cmd[cmd.index("-o") + 1], "docx")
+            return MagicMock(
+                returncode=0,
+                stdout=json.dumps({"status": "success", "outputs": ["spec.md", "spec_manifest.json"]}),
+                stderr="",
+            )
+
+        mock_run.side_effect = fake_run
 
         # Create input markdown file (simulating OL output)
         input_md = tmp_path / "translated.md"
@@ -148,12 +154,17 @@ def test_pipeline_with_mock_opp_ol(runner, tmp_path: Path, mock_manifest_data):
     Verifies that ORF properly invokes external tools through subprocess.
     """
     with patch("subprocess.run") as mock_run:
-        # Configure mock to simulate OPP/OL behavior
-        mock_run.return_value = MagicMock(
-            returncode=0,
-            stdout='{"status": "completed", "translated": true}',
-            stderr="",
-        )
+        # Configure mock to simulate OPP/OL behavior; it must also materialize
+        # the DOCX artifact so the success assertion remains honest.
+        def fake_run(cmd, **kwargs):
+            write_minimal_artifact(cmd[cmd.index("-o") + 1], "docx")
+            return MagicMock(
+                returncode=0,
+                stdout='{"status": "completed", "translated": true}',
+                stderr="",
+            )
+
+        mock_run.side_effect = fake_run
 
         # Create a markdown file with frontmatter
         md_content = """---

@@ -8,6 +8,7 @@ from typing import Optional
 
 from openpyxl import Workbook
 
+from orf.converters.artifact_validator import validate_artifact
 from orf.converters.base import BaseConverter, ConversionResult
 from orf.parsers.manifest import Manifest
 from orf.parsers.frontmatter import FrontmatterMetadata
@@ -144,6 +145,14 @@ class MD2XLSXConverter(BaseConverter):
                 ws = wb.active
                 ws.title = sheet_name
                 wb.save(output_path)
+                artifact_ok, artifact_errors = validate_artifact(output_path, "xlsx")
+                if not artifact_ok:
+                    logger.error("XLSX artifact validation failed: %s", artifact_errors)
+                    return ConversionResult(
+                        output_path=output_path,
+                        success=False,
+                        errors=artifact_errors,
+                    )
                 return ConversionResult(
                     output_path=output_path,
                     success=True,
@@ -172,6 +181,15 @@ class MD2XLSXConverter(BaseConverter):
                 f"XLSX written: {output_path} with {len(tables)} sheet(s) "
                 f"and {total_data_rows} total data row(s)"
             )
+
+            artifact_ok, artifact_errors = validate_artifact(output_path, "xlsx")
+            if not artifact_ok:
+                logger.error("XLSX artifact validation failed: %s", artifact_errors)
+                return ConversionResult(
+                    output_path=output_path,
+                    success=False,
+                    errors=artifact_errors,
+                )
 
             return ConversionResult(
                 output_path=output_path,

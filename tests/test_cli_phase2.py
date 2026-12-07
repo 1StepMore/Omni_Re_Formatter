@@ -53,6 +53,7 @@ class TestApplyMdAutoDetect:
                         "auto",
                         "--output",
                         str(output),
+                        "--no-cache",
                     ],
                 )
 
@@ -110,6 +111,7 @@ class TestApplyMdAutoDetect:
                     "html",
                     "--output",
                     str(output),
+                    "--no-cache",
                 ],
             )
 
@@ -139,6 +141,7 @@ class TestApplyMdAutoDetect:
                     "rtf",
                     "--output",
                     str(output),
+                    "--no-cache",
                 ],
             )
 
@@ -168,6 +171,7 @@ class TestApplyMdAutoDetect:
                     "pdf",
                     "--output",
                     str(output),
+                    "--no-cache",
                 ],
             )
 
@@ -201,6 +205,7 @@ class TestApplyMdAutoDetect:
                         "--auto-detect",
                         "--output",
                         str(output),
+                        "--no-cache",
                     ],
                 )
 

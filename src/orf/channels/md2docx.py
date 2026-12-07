@@ -15,6 +15,7 @@ import zipfile
 from pathlib import Path
 from typing import Any, Optional
 
+from orf.converters.artifact_validator import validate_artifact
 from orf.converters.base import BaseConverter, ConversionResult
 from orf.converters.chunked_md_converter import ChunkedMDConverter
 from orf.converters.atomic import atomic_write_bytes, atomic_write_text
@@ -186,6 +187,15 @@ class MD2DOCXConverter(BaseConverter):
                 else:
                     logger.warning(f"Pandoc stderr: {result.stderr}")
 
+            artifact_ok, artifact_errors = validate_artifact(output_path, "docx")
+            if not artifact_ok:
+                logger.error("DOCX artifact validation failed: %s", artifact_errors)
+                return ConversionResult(
+                    output_path=output_path,
+                    success=False,
+                    errors=artifact_errors,
+                )
+
             return ConversionResult(
                 output_path=output_path,
                 success=True,
@@ -276,6 +286,15 @@ class MD2DOCXConverter(BaseConverter):
                 len(docx_chunks), " ".join(merge_cmd),
             )
             subprocess.run(merge_cmd, capture_output=True, text=True, check=True, timeout=_CONVERSION_TIMEOUT, env=pandoc_env)
+
+            artifact_ok, artifact_errors = validate_artifact(output_path, "docx")
+            if not artifact_ok:
+                logger.error("DOCX artifact validation failed: %s", artifact_errors)
+                return ConversionResult(
+                    output_path=output_path,
+                    success=False,
+                    errors=artifact_errors,
+                )
 
             return ConversionResult(
                 output_path=output_path,

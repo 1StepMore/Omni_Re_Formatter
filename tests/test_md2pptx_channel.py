@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 import pytest
+from conftest import write_minimal_artifact
 from orf.channels.md2pptx import MD2PPTXConverter
 from orf.converters.base import ConversionResult
 
@@ -61,9 +62,12 @@ class TestMD2PPTXConverter:
     @patch("subprocess.run")
     def test_convert_success(self, mock_run, sample_md: Path, tmp_path: Path):
         output = tmp_path / "output.pptx"
-        mock_run.return_value = MagicMock(
-            returncode=0, stdout="", stderr=""
-        )
+
+        def fake_run(cmd, **kwargs):
+            write_minimal_artifact(cmd[-1], "pptx")
+            return MagicMock(returncode=0, stdout="", stderr="")
+
+        mock_run.side_effect = fake_run
 
         converter = MD2PPTXConverter()
         result = converter.convert(sample_md, output)
@@ -138,7 +142,7 @@ class TestMD2PPTXConverter:
             return None
 
         def fake_run(cmd, **kwargs):
-            Path(cmd[cmd.index("-o") + 1]).write_bytes(b"fake pptx")
+            write_minimal_artifact(cmd[cmd.index("-o") + 1], "pptx")
             return CompletedProcess(cmd, 0, stdout="", stderr="")
 
         monkeypatch_ctx = patch.object(md2pptx_mod.shutil, "which", side_effect=fake_which)
@@ -185,7 +189,7 @@ class TestMD2PPTXConverter:
             return None
 
         def fake_run(cmd, **kwargs):
-            Path(str(output)).write_bytes(b"fake pptx")
+            write_minimal_artifact(cmd[-1], "pptx")
             return CompletedProcess(cmd, 0, stdout="", stderr="")
 
         with patch.object(md2pptx_mod.shutil, "which", side_effect=fake_which), \
