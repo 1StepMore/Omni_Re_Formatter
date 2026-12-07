@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 from typing import Optional
 
+from orf.converters.artifact_validator import validate_artifact
 from orf.converters.base import BaseConverter, ConversionResult
 from orf.parsers.manifest import Manifest
 from orf.parsers.frontmatter import FrontmatterMetadata
@@ -87,7 +88,9 @@ class MD2CSVConverter(BaseConverter):
 
             # Handle case with no table
             if not rows:
-                # Create empty file
+                # Create empty file. An empty placeholder is this channel's
+                # documented "no table" contract (callers/tests assert it), so
+                # there is no CSV artifact to structurally validate here.
                 output_path.write_text("", encoding="utf-8")
                 return ConversionResult(
                     output_path=output_path,
@@ -101,6 +104,7 @@ class MD2CSVConverter(BaseConverter):
 
             # Handle empty table (header only, no data rows)
             if not data_rows:
+                # Same documented empty-placeholder contract as above.
                 output_path.write_text("", encoding="utf-8")
                 return ConversionResult(
                     output_path=output_path,
@@ -114,6 +118,15 @@ class MD2CSVConverter(BaseConverter):
                 writer.writerows(data_rows)
 
             logger.debug(f"CSV written: {output_path} with {len(data_rows)} rows")
+
+            artifact_ok, artifact_errors = validate_artifact(output_path, "csv")
+            if not artifact_ok:
+                logger.error("CSV artifact validation failed: %s", artifact_errors)
+                return ConversionResult(
+                    output_path=output_path,
+                    success=False,
+                    errors=artifact_errors,
+                )
 
             return ConversionResult(
                 output_path=output_path,

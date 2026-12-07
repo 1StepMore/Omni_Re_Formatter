@@ -124,3 +124,61 @@ def test_format_name_is_normalized(tmp_path: Path, fmt: str) -> None:
     _write_valid_docx(artifact)
 
     assert validate_artifact(artifact, fmt) == (True, [])
+
+
+# --- ICML and RTF are *fragments*, not standalone documents -----------------
+# pandoc writes ICML without a <Document> wrapper and RTF fragments that start
+# with "{\pard" unless --standalone is passed. An earlier version of the
+# validator demanded a root element and a "{\rtf" header, which rejected every
+# real conversion (caught by the tier-1 validate job, not by unit tests).
+
+
+def test_pandoc_style_icml_fragment_passes(tmp_path: Path) -> None:
+    artifact = tmp_path / "story.icml"
+    artifact.write_text(
+        '<ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/Header1">\n'
+        "  <CharacterStyleRange>\n"
+        "    <Content>Title</Content>\n"
+        "  </CharacterStyleRange>\n"
+        "</ParagraphStyleRange>\n",
+        encoding="utf-8",
+    )
+
+    ok, errors = validate_artifact(artifact, "icml")
+
+    assert ok is True, errors
+
+
+def test_truncated_icml_fails(tmp_path: Path) -> None:
+    artifact = tmp_path / "story.icml"
+    artifact.write_text(
+        '<ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/Header1">\n'
+        "  <CharacterStyleRange>",
+        encoding="utf-8",
+    )
+
+    ok, errors = validate_artifact(artifact, "icml")
+
+    assert ok is False
+
+
+def test_pandoc_style_rtf_fragment_passes(tmp_path: Path) -> None:
+    artifact = tmp_path / "fragment.rtf"
+    artifact.write_text(
+        "{\\pard \\ql \\f0 \\fs24 Title\\par}\n"
+        "{\\pard \\ql \\f0 \\fs24 para\\par}\n",
+        encoding="utf-8",
+    )
+
+    ok, errors = validate_artifact(artifact, "rtf")
+
+    assert ok is True, errors
+
+
+def test_rtf_with_unbalanced_braces_fails(tmp_path: Path) -> None:
+    artifact = tmp_path / "truncated.rtf"
+    artifact.write_text("{\\pard \\ql \\f0 Title", encoding="utf-8")
+
+    ok, errors = validate_artifact(artifact, "rtf")
+
+    assert ok is False

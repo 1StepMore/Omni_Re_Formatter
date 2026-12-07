@@ -379,7 +379,9 @@ def apply_xliff(
             logger.error("JSON XLIFF backfill failed")
             if reported_success:
                 # ORF#122: success without an artifact is not success.
-                err_msg = f"转换器报告成功但未产出文件：{output_path}"
+                err_msg = (
+                    f"Conversion failed: converter produced no artifact at {output_path}"
+                )
                 logger.error(err_msg)
             else:
                 err_msg = conv_result.get("error", "Unknown error")
@@ -426,10 +428,23 @@ def apply_xliff(
 
     result = converter.convert(input_path, xliff_path, output_path, options=opts)
 
-    # ORF#122: a converter may report success while writing nothing (or while
-    # a wrapper swallows the failure). Never let that reach "Created <path>".
+    # ORF#122: a converter may report success while writing nothing (or a
+    # wrapper swallows the failure). Never let that reach "Created <path>".
+    # Only when it *claimed* success: a converter that reported failure keeps its
+    # own typed error (CONVERSION_ERROR etc.) - overwriting it with
+    # OUTPUT_MISSING destroys the machine-readable contract callers branch on.
     if result.success and not output_path.exists():
-        missing_message = f"转换器报告成功但未产出文件：{output_path}"
+        reason = ""
+        for item in getattr(result, "errors", None) or []:
+            text = getattr(item, "message", None) or str(item)
+            if text:
+                reason = str(text)
+                break
+        missing_message = (
+            f"Conversion failed: converter produced no artifact at {output_path}"
+        )
+        if reason:
+            missing_message += f" ({reason})"
         logger.error(missing_message)
         if output_json:
             click.echo(
