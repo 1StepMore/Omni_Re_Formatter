@@ -16,6 +16,31 @@ from conftest import write_minimal_artifact
 from orf.cli import main
 
 
+def _materialising_side_effect(result, output_position):
+    """Return a mocked ``convert`` that writes the artifact it reports.
+
+    A real converter backend writes its output before returning success;
+    ORF#122 makes the CLI treat "success without an artifact" as a failure.
+    Mock-based routing tests must therefore materialise the output too.
+    """
+    def _convert(*args, **kwargs):
+        output = Path(args[output_position])
+        write_minimal_artifact(output, output.suffix)
+        return result
+
+    return _convert
+
+
+@pytest.fixture(autouse=True)
+def _isolated_cache(tmp_path, monkeypatch):
+    """Keep these mock-based tests off the shared ~/.omni_cache.
+
+    A warm cache entry short-circuits the converter before ``convert()`` is
+    called, which would bypass the mock and make the suite order-dependent.
+    """
+    monkeypatch.setenv("OMNI_CACHE_DIR", str(tmp_path / "omni_cache"))
+
+
 @pytest.fixture
 def runner():
     """Create a Click CLI test runner."""
@@ -237,7 +262,7 @@ Japanese translated content.
         mock_result.success = True
         mock_result.output_path = output_docx
         mock_result.errors = []
-        mock_convert.return_value = mock_result
+        mock_convert.side_effect = _materialising_side_effect(mock_result, 1)
 
         # Test auto-detection with --target-format auto
         result = runner.invoke(
@@ -275,7 +300,7 @@ Some content here.
         mock_result.success = True
         mock_result.output_path = output_html
         mock_result.errors = []
-        mock_convert.return_value = mock_result
+        mock_convert.side_effect = _materialising_side_effect(mock_result, 1)
 
         result = runner.invoke(
             main,
@@ -338,7 +363,7 @@ def test_skeleton_backfill_flow(runner, tmp_path: Path, mock_skeleton_zip, mock_
         mock_result.success = True
         mock_result.output_path = output_docx
         mock_result.errors = []
-        mock_convert.return_value = mock_result
+        mock_convert.side_effect = _materialising_side_effect(mock_result, 2)
 
         # Run ORF apply-xliff command
         result = runner.invoke(
@@ -399,7 +424,7 @@ def test_skeleton_backfill_with_mock_converter(runner, tmp_path: Path, mock_skel
         mock_result.success = True
         mock_result.output_path = output_docx
         mock_result.errors = []
-        mock_convert.return_value = mock_result
+        mock_convert.side_effect = _materialising_side_effect(mock_result, 2)
 
         result = runner.invoke(
             main,

@@ -466,7 +466,29 @@ def apply_md(
             except Exception as e:
                 logger.debug(f"Post-conversion image injection skipped or failed: {e}")
     else:
-        logger.debug("Converter reported success without writing %s", staged_output)
+        # ORF#122: success must mean an artifact exists. Never fall through to
+        # the success branch (and "Created <path>") when the converter wrote
+        # nothing — a stale output from an earlier run must not mask this.
+        discard(staged_output)
+        result.success = False
+        missing_message = f"转换器报告成功但未产出文件：{output_path}"
+        logger.error(missing_message)
+        if output_json:
+            click.echo(
+                _safe_json_dumps(
+                    {
+                        "success": False,
+                        "output_path": str(output_path),
+                        "errors": [{"code": "OUTPUT_MISSING", "message": missing_message}],
+                        "warnings": [
+                            _warning_item_to_dict(w) for w in result.warnings
+                        ],
+                        "metadata": result.metadata,
+                    }
+                )
+            )
+            raise SystemExit(1)
+        raise click.ClickException(missing_message)
 
     if result.success:
         _write_cache(cache_key, output_path, f".{target_format}", no_cache=no_cache)

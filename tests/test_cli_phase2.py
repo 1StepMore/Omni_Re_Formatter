@@ -15,6 +15,16 @@ def runner():
     return CliRunner()
 
 
+@pytest.fixture(autouse=True)
+def _isolated_cache(tmp_path, monkeypatch):
+    """Keep these mock-based tests off the shared ~/.omni_cache.
+
+    Without this a warm cache entry from another run short-circuits the
+    converter before ``convert()`` is called (and can hide a missing artifact).
+    """
+    monkeypatch.setenv("OMNI_CACHE_DIR", str(tmp_path / "omni_cache"))
+
+
 @pytest.fixture
 def sample_md(tmp_path: Path) -> Path:
     """Create a minimal MD file for testing."""
@@ -41,7 +51,10 @@ class TestApplyMdAutoDetect:
                 mock_result.success = True
                 mock_result.output_path = output
                 mock_result.errors = []
-                mock_converter.convert.return_value = mock_result
+                # ORF#122: simulate the converter actually writing its output.
+                mock_converter.convert.side_effect = lambda i, o, opts: (
+                    Path(o).write_text("converted", encoding="utf-8"), mock_result
+                )[1]
                 mock_converter_class.return_value = mock_converter
 
                 result = runner.invoke(
@@ -99,7 +112,11 @@ class TestApplyMdAutoDetect:
             mock_result.success = True
             mock_result.output_path = output
             mock_result.errors = []
-            mock_converter.convert.return_value = mock_result
+            # ORF#122: a real converter writes the staged output; simulate it
+            # so the success path is not a false "Created" with no artifact.
+            mock_converter.convert.side_effect = lambda i, o, opts: (
+                Path(o).write_text("converted", encoding="utf-8"), mock_result
+            )[1]
             mock_converter_class.return_value = mock_converter
 
             result = runner.invoke(
@@ -129,7 +146,10 @@ class TestApplyMdAutoDetect:
             mock_result.success = True
             mock_result.output_path = output
             mock_result.errors = []
-            mock_converter.convert.return_value = mock_result
+            # ORF#122: simulate the converter actually writing its output.
+            mock_converter.convert.side_effect = lambda i, o, opts: (
+                Path(o).write_text("converted", encoding="utf-8"), mock_result
+            )[1]
             mock_converter_class.return_value = mock_converter
 
             result = runner.invoke(
@@ -159,7 +179,10 @@ class TestApplyMdAutoDetect:
             mock_result.success = True
             mock_result.output_path = output
             mock_result.errors = []
-            mock_converter.convert.return_value = mock_result
+            # ORF#122: simulate the converter actually writing its output.
+            mock_converter.convert.side_effect = lambda i, o, opts: (
+                Path(o).write_text("converted", encoding="utf-8"), mock_result
+            )[1]
             mock_converter_class.return_value = mock_converter
 
             result = runner.invoke(
@@ -194,7 +217,10 @@ class TestApplyMdAutoDetect:
                 mock_result.success = True
                 mock_result.output_path = output
                 mock_result.errors = []
-                mock_converter.convert.return_value = mock_result
+                # ORF#122: simulate the converter actually writing its output.
+                mock_converter.convert.side_effect = lambda i, o, opts: (
+                    Path(o).write_text("converted", encoding="utf-8"), mock_result
+                )[1]
                 mock_converter_class.return_value = mock_converter
 
                 result = runner.invoke(
