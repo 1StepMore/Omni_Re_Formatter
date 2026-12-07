@@ -23,6 +23,17 @@ from orf.logging import get_logger
 logger = get_logger("cli")
 
 
+def _only_artifact_missing(errors: Any) -> bool:
+    """True when every reported error is "the artifact does not exist".
+
+    The validator reports that for a converter that wrote nothing. Treating it
+    as a converter failure would keep a specific-looking error that actually
+    says nothing, and would also echo the staged temp path.
+    """
+    texts = [str(getattr(e, "message", None) or e) for e in errors or []]
+    return bool(texts) and all("does not exist" in t for t in texts)
+
+
 def _first_error_text(errors: Any) -> str:
     """Return the first converter/validator error as plain text, or "".
 
@@ -456,7 +467,9 @@ def apply_md(
     # The converter's own error is still surfaced in the first case, because
     # "no artifact" alone hides the reason (e.g. a decode error) behind a
     # symptom, and the staged temp name must never reach the user.
-    if not staged_output.exists():
+    if not staged_output.exists() and (
+        result.success or not result.errors or _only_artifact_missing(result.errors)
+    ):
         discard(staged_output)
         result.success = False
         # The reason may quote the staged temp path; the user must only ever

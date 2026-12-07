@@ -10,6 +10,7 @@ CLI in a subprocess, so they exercise the exact user-visible contract
 """
 from __future__ import annotations
 
+import json
 import os
 import stat
 import subprocess
@@ -268,3 +269,38 @@ def test_converter_reason_survives_and_staged_path_never_leaks(tmp_path: Path) -
     assert "decode" in proc.stderr, proc.stderr
     assert ".result." not in proc.stderr, proc.stderr
     assert not out.exists()
+
+
+def test_json_mode_keeps_converter_error_code(tmp_path: Path) -> None:
+    """A converter failure must not be rewritten as OUTPUT_MISSING.
+
+    Callers branch on the error code; collapsing a real conversion failure into
+    "no artifact" makes the machine-readable contract useless (same defect the
+    tier-1 xliff scenarios caught in apply-xliff).
+    """
+    src = tmp_path / "bad.md"
+    src.write_bytes(
+        b"---\nsource_lang: en\ntarget_lang: zh\n---\n\n# Bad\n\n\xff\xfe\x00 broken\n"
+    )
+    out = tmp_path / "out" / "bad.html"
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(_ORF_SRC) + (
+        os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
+    )
+    proc = subprocess.run(
+        [
+            sys.executable, "-m", "orf", "apply-md", str(src),
+            "--target-format", "html", "-o", str(out), "--json",
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+
+    assert proc.returncode != 0, proc.stdout
+    body = json.loads(proc.stdout)
+    codes = [e.get("code") for e in body["errors"]]
+    assert codes and "OUTPUT_MISSING" not in codes, body
+    assert "decode" in json.dumps(body), body

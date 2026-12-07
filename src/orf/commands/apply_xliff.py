@@ -428,13 +428,12 @@ def apply_xliff(
 
     result = converter.convert(input_path, xliff_path, output_path, options=opts)
 
-    # ORF#122: a converter may report success while writing nothing (or while
-    # a wrapper swallows the failure). Never let that reach "Created <path>".
-    if not output_path.exists():
-        # ORF#122: a converter may report success while writing nothing (or a
-        # wrapper swallows the failure). Never let that reach "Created <path>".
-        # Keep the converter's own reason (it is the actual cause) but never the
-        # staged temp name, and keep the documented "Conversion failed" prefix.
+    # ORF#122: a converter may report success while writing nothing (or a
+    # wrapper swallows the failure). Never let that reach "Created <path>".
+    # Only when it *claimed* success: a converter that reported failure keeps its
+    # own typed error (CONVERSION_ERROR etc.) - overwriting it with
+    # OUTPUT_MISSING destroys the machine-readable contract callers branch on.
+    if result.success and not output_path.exists():
         reason = ""
         for item in getattr(result, "errors", None) or []:
             text = getattr(item, "message", None) or str(item)
