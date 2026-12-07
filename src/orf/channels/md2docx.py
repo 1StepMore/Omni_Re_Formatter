@@ -173,13 +173,32 @@ class MD2DOCXConverter(BaseConverter):
                 cmd,
                 capture_output=True,
                 text=True,
-                check=True,
+                check=False,
                 cwd=str(md_path.parent),
                 timeout=_CONVERSION_TIMEOUT,
                 env=_deterministic_pandoc_env(input_path),
             )
 
             logger.debug(f"Pandoc output: {result.stdout}")
+
+            # ORF#122: a non-zero exit code must fail the conversion. Relying
+            # on `check=True` produced an opaque CalledProcessError (and, when
+            # a wrapper swallowed it, a "success" with no artifact). Inspect
+            # the return code explicitly and surface pandoc's stderr summary.
+            if result.returncode != 0:
+                stderr_summary = (result.stderr or result.stdout or "").strip()
+                if len(stderr_summary) > 500:
+                    stderr_summary = stderr_summary[:500] + "..."
+                logger.error(
+                    "Pandoc exited with code %s: %s",
+                    result.returncode, stderr_summary or "<no stderr>",
+                )
+                detail = f": {stderr_summary}" if stderr_summary else ""
+                return ConversionResult(
+                    output_path=output_path,
+                    success=False,
+                    errors=[f"Pandoc exit {result.returncode}{detail}"],
+                )
             if result.stderr:
                 if opts.text_only or opts.separate_images:
                     logger.debug(f"Pandoc stderr: {result.stderr}")

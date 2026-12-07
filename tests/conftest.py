@@ -59,6 +59,102 @@ def create_minimal_docx(output_path: Path, document_xml: str):
 </Relationships>""")
 
 
+# ---------------------------------------------------------------------------
+# Artifact-validation helpers
+# ---------------------------------------------------------------------------
+
+_OOXML_CONTENT_TYPES = {
+    "docx": (
+        "word/document.xml",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+    ),
+    "pptx": (
+        "ppt/presentation.xml",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
+    ),
+    "xlsx": (
+        "xl/workbook.xml",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+    ),
+}
+
+_MINIMAL_OOXML_PART = {
+    "docx": (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:body><w:p><w:r><w:t>placeholder</w:t></w:r></w:p></w:body>"
+        "</w:document>"
+    ),
+    "pptx": (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
+        '<p:sldIdLst/><p:sldSz cx="9144000" cy="6858000"/>'
+        '<p:notesSz cx="6858000" cy="9144000"/></p:presentation>'
+    ),
+    "xlsx": (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>'
+    ),
+}
+
+_PACKAGE_RELS_TEMPLATE = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    '<Relationship Id="rId1" '
+    'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" '
+    'Target="{target}"/>'
+    "</Relationships>"
+)
+
+
+def write_minimal_artifact(path, fmt):
+    """Write a structurally valid placeholder artifact for validator tests.
+
+    Tests that mock a converter's backend never write a file; the converter's
+    new artifact validation correctly refuses to report success for a missing
+    or malformed output. These placeholders are what the real backend would
+    have produced, so such tests can exercise the success path honestly.
+
+    The OOXML placeholders are minimal but *parseable* packages: the validator
+    reopens DOCX/PPTX with python-docx/python-pptx, which requires a content
+    types override and package relationships — a bare ZIP with one member is
+    rejected by those parsers.
+    """
+    import zipfile
+
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    fmt = (fmt or "").strip().lower().lstrip(".")
+
+    if fmt in _OOXML_CONTENT_TYPES:
+        member, content_type = _OOXML_CONTENT_TYPES[fmt]
+        content_types = (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            '<Default Extension="rels" '
+            'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            f'<Override PartName="/{member}" ContentType="{content_type}"/>'
+            "</Types>"
+        )
+        with zipfile.ZipFile(p, "w") as archive:
+            archive.writestr("[Content_Types].xml", content_types)
+            archive.writestr("_rels/.rels", _PACKAGE_RELS_TEMPLATE.format(target=member))
+            archive.writestr(member, _MINIMAL_OOXML_PART[fmt])
+            if fmt == "pptx":
+                archive.writestr(
+                    "ppt/_rels/presentation.xml.rels",
+                    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                    '<Relationships xmlns="http://schemas.openxmlformats.org/'
+                    'package/2006/relationships"/>',
+                )
+    elif fmt == "pdf":
+        p.write_bytes(b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n")
+    else:
+        p.write_text("x", encoding="utf-8")
+    return p
+
+
 @pytest.fixture
 def sample_md_content() -> str:
     """Sample markdown content for testing."""
