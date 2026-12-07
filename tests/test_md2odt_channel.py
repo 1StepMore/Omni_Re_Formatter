@@ -19,6 +19,17 @@ def sample_md(tmp_path: Path) -> Path:
     return md_file
 
 
+def _materialise_odt():
+    """Mocked pandoc that writes the ODT the real backend would produce."""
+    from conftest import write_minimal_artifact
+
+    def _run(cmd, **_kwargs):
+        write_minimal_artifact(cmd[cmd.index("-o") + 1], "odt")
+        return MagicMock(returncode=0, stdout="", stderr="")
+
+    return _run
+
+
 class TestMD2ODTConverter:
     def test_supported_format(self):
         converter = MD2ODTConverter()
@@ -37,7 +48,7 @@ class TestMD2ODTConverter:
     @patch("subprocess.run")
     def test_convert_success(self, mock_run, sample_md: Path, tmp_path: Path):
         output = tmp_path / "output.odt"
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.side_effect = _materialise_odt()
 
         converter = MD2ODTConverter()
         result = converter.convert(sample_md, output)

@@ -9,6 +9,7 @@ from typing import Any, Dict, Optional
 
 import yaml
 
+from orf.converters.artifact_validator import validate_artifact
 from orf.converters.base import BaseConverter, ConversionResult
 from orf.parsers.manifest import Manifest
 from orf.parsers.frontmatter import FrontmatterMetadata
@@ -156,6 +157,16 @@ class MD2EMLConverter(BaseConverter):
             )
 
         logger.debug(f"EML written: {output_path}")
+
+        artifact_ok, artifact_errors = validate_artifact(output_path, "eml")
+        if not artifact_ok:
+            logger.error("EML artifact validation failed: %s", artifact_errors)
+            return ConversionResult(
+                output_path=output_path,
+                success=False,
+                errors=artifact_errors,
+            )
+
         return ConversionResult(
             output_path=output_path,
             success=True,

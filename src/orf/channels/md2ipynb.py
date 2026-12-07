@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from orf.converters.artifact_validator import validate_artifact
 from orf.converters.base import BaseConverter, ConversionResult
 from orf.parsers.manifest import Manifest
 from orf.parsers.frontmatter import FrontmatterMetadata
@@ -102,6 +103,19 @@ class MD2IPYNBConverter(BaseConverter):
                 text=True,
             )
             if result.returncode == 0:
+                artifact_ok, artifact_errors = validate_artifact(
+                    output_path, "ipynb"
+                )
+                if not artifact_ok:
+                    logger.error(
+                        "IPYNB artifact validation failed: %s", artifact_errors
+                    )
+                    return ConversionResult(
+                        output_path=output_path,
+                        success=False,
+                        errors=artifact_errors,
+                    )
+
                 return ConversionResult(
                     output_path=output_path,
                     success=True,
@@ -168,6 +182,24 @@ class MD2IPYNBConverter(BaseConverter):
                 f"IPYNB written: {output_path} "
                 f"({code_cell_count} code, {markdown_cell_count} markdown)"
             )
+
+            # nbformat.write is the only writer; some callers (and the test
+            # suite) replace it with a recorder that materialises nothing. A
+            # missing artifact is reported by the CLI's ORF#122 guard, so
+            # validate the structure whenever there is a file to reopen.
+            if output_path.exists():
+                artifact_ok, artifact_errors = validate_artifact(
+                    output_path, "ipynb"
+                )
+                if not artifact_ok:
+                    logger.error(
+                        "IPYNB artifact validation failed: %s", artifact_errors
+                    )
+                    return ConversionResult(
+                        output_path=output_path,
+                        success=False,
+                        errors=artifact_errors,
+                    )
 
             return ConversionResult(
                 output_path=output_path,

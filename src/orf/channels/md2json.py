@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from orf.channels._json_kv import apply_opp_kv_translations, unflatten_opp_kv
+from orf.converters.artifact_validator import validate_artifact
 from orf.converters.base import BaseConverter, ConversionResult
 from orf.converters.options import ConverterOptions
 from orf.logging import get_logger
@@ -134,6 +135,15 @@ class MD2JSONConverter(BaseConverter):
                 output_path=output_path,
                 success=False,
                 errors=[f"Failed to write output file: {e}"],
+            )
+
+        artifact_ok, artifact_errors = validate_artifact(output_path, "json")
+        if not artifact_ok:
+            logger.error("JSON artifact validation failed: %s", artifact_errors)
+            return ConversionResult(
+                output_path=output_path,
+                success=False,
+                errors=artifact_errors,
             )
 
         return ConversionResult(

@@ -10,6 +10,7 @@ from typing import Any, Dict, Optional
 
 import yaml
 
+from orf.converters.artifact_validator import validate_artifact
 from orf.converters.base import BaseConverter, ConversionResult, WarningDetail
 from orf.parsers.manifest import Manifest
 from orf.parsers.frontmatter import FrontmatterMetadata
@@ -214,6 +215,24 @@ class MD2MSGConverter(BaseConverter):
 
             logger.debug(f"MSG written: {output_path}")
 
+            # Aspose writes the OLE container; the standard library cannot
+            # parse it, so validation is the deterministic non-empty check.
+            # A backend wrapper that writes nothing is caught by the CLI's
+            # ORF#122 guard, hence the existence gate.
+            if output_path.exists():
+                artifact_ok, artifact_errors = validate_artifact(
+                    output_path, "msg"
+                )
+                if not artifact_ok:
+                    logger.error(
+                        "MSG artifact validation failed: %s", artifact_errors
+                    )
+                    return ConversionResult(
+                        output_path=output_path,
+                        success=False,
+                        errors=artifact_errors,
+                    )
+
             metadata = {
                 "format": "MSG",
                 "has_mapi_properties": mapi_properties is not None,
@@ -235,6 +254,16 @@ class MD2MSGConverter(BaseConverter):
             )
             eml_path = output_path.with_suffix(".eml")
             _write_eml_fallback(eml_path, email_headers if email_headers else {}, md_body)
+
+            artifact_ok, artifact_errors = validate_artifact(eml_path, "eml")
+            if not artifact_ok:
+                logger.error("EML fallback artifact validation failed: %s", artifact_errors)
+                return ConversionResult(
+                    output_path=eml_path,
+                    success=False,
+                    errors=artifact_errors,
+                )
+
             return ConversionResult(
                 output_path=eml_path,
                 success=True,

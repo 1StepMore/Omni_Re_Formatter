@@ -28,6 +28,17 @@ def sample_md(tmp_path: Path) -> Path:
     return md_file
 
 
+def _materialise_rtf():
+    """Mocked pandoc that writes the RTF the real backend would produce."""
+    from conftest import write_minimal_artifact
+
+    def _run(cmd, **_kwargs):
+        write_minimal_artifact(cmd[cmd.index("-o") + 1], "rtf")
+        return MagicMock(returncode=0, stdout="", stderr="")
+
+    return _run
+
+
 class TestMD2RTFConverter:
     def test_supported_format(self):
         converter = MD2RTFConverter()
@@ -47,9 +58,7 @@ class TestMD2RTFConverter:
     @patch("subprocess.run")
     def test_convert_success(self, mock_run, sample_md: Path, tmp_path: Path):
         output = tmp_path / "output.rtf"
-        mock_run.return_value = MagicMock(
-            returncode=0, stdout="", stderr=""
-        )
+        mock_run.side_effect = _materialise_rtf()
 
         converter = MD2RTFConverter()
         result = converter.convert(sample_md, output)

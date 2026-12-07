@@ -19,6 +19,21 @@ def sample_md(tmp_path: Path) -> Path:
     return md_file
 
 
+def _materialise_epub():
+    """Mocked pandoc that writes the EPUB the real backend would produce.
+
+    The converter now reopens its output to validate the container, so a mock
+    returning rc=0 without writing a file no longer models a real run.
+    """
+    from conftest import write_minimal_artifact
+
+    def _run(cmd, **_kwargs):
+        write_minimal_artifact(cmd[cmd.index("-o") + 1], "epub")
+        return MagicMock(returncode=0, stdout="", stderr="")
+
+    return _run
+
+
 class TestMD2EPUBConverter:
     def test_supported_format(self):
         converter = MD2EPUBConverter()
@@ -37,7 +52,7 @@ class TestMD2EPUBConverter:
     @patch("subprocess.run")
     def test_convert_success(self, mock_run, sample_md: Path, tmp_path: Path):
         output = tmp_path / "output.epub"
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.side_effect = _materialise_epub()
 
         converter = MD2EPUBConverter()
         result = converter.convert(sample_md, output)
@@ -54,7 +69,7 @@ class TestMD2EPUBConverter:
         from orf.converters.options import ConverterOptions
 
         output = tmp_path / "output.epub"
-        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        mock_run.side_effect = _materialise_epub()
 
         converter = MD2EPUBConverter()
         result = converter.convert(sample_md, output, ConverterOptions(toc=True))

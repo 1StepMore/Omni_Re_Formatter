@@ -9,11 +9,32 @@ notice a broken artifact.
 This module reopens the produced file and checks its container structure
 before the caller reports success (and, in the CLI path, before the staged
 file is published). It is deliberately deterministic — no rendering, no
-LLM judgement — and only uses dependencies ORF already ships with.
+LLM judgement — and only uses the standard library plus dependencies ORF
+already ships with.
+
+Coverage by format family:
+
+* OOXML (``docx``/``pptx``/``xlsx``): readable ZIP + required part, plus an
+  optional structural parse when python-docx/python-pptx is installed.
+* ``pdf``: ``%PDF-`` header, plus an optional page-count parse.
+* ZIP + ``mimetype`` (``epub``/``odt``): ODF/EPUB readers identify the
+  container from the first, uncompressed ``mimetype`` member; without it
+  the archive is well-formed ZIP but not a readable document.
+* Structured text (``icml``/``xml``/``json``/``ipynb``): parse successfully
+  (and, where the format has a required shape, carry it).
+* Plain text (``html``/``csv``/``srt``/``rtf``/``eml``): the deterministic
+  structural guarantee the format itself promises.
+* Everything else (including ``msg``, an OLE compound file the standard
+  library cannot parse): exists and is non-empty.
 """
 
 from __future__ import annotations
 
+import csv
+import io
+import json
+import re
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 from typing import Callable
@@ -25,6 +46,18 @@ _OOXML_REQUIRED_MEMBER: dict[str, str] = {
     "pptx": "ppt/presentation.xml",
     "xlsx": "xl/workbook.xml",
 }
+
+# ZIP containers whose type is declared by a ``mimetype`` member. Per the
+# EPUB and ODF specifications that member must be the FIRST entry of the
+# archive; readers refuse the file when it is missing or moved, so the
+# position is part of the format contract, not a stylistic detail.
+_ZIP_MIMETYPE_FORMATS: dict[str, str] = {
+    "epub": "application/epub+zip",
+    "odt": "application/vnd.oasis.opendocument.text",
+}
+
+# RFC 5322 header line, anchored at the start of a line.
+_EML_HEADER_PATTERN = re.compile(r"^[A-Za-z-]+:", re.MULTILINE)
 
 
 def _normalize_format(fmt: str) -> str:
@@ -52,6 +85,14 @@ _OOXML_PARSERS: dict[str, Callable[[str], object]] = {
     "docx": _parse_docx,
     "pptx": _parse_pptx,
 }
+
+
+def _read_text(path: Path) -> str:
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def _read_bytes(path: Path) -> bytes:
+    return path.read_bytes()
 
 
 def _validate_ooxml(path: Path, fmt: str) -> list[str]:
@@ -82,6 +123,35 @@ def _validate_ooxml(path: Path, fmt: str) -> list[str]:
             return []
         except Exception as exc:  # parser raises many library-specific errors
             return [f"Artifact cannot be parsed as {fmt.upper()} ({exc}): {path}"]
+
+    return []
+
+
+def _validate_zip_mimetype(path: Path, fmt: str) -> list[str]:
+    """Validate an EPUB/ODT container: ZIP, clean members, leading mimetype."""
+    expected = _ZIP_MIMETYPE_FORMATS[fmt]
+    if not zipfile.is_zipfile(path):
+        return [f"Artifact is not a valid ZIP archive: {path}"]
+
+    try:
+        with zipfile.ZipFile(path) as archive:
+            bad_member = archive.testzip()
+            if bad_member is not None:
+                return [f"Artifact ZIP member is corrupt ({bad_member}): {path}"]
+
+            members = archive.namelist()
+            if not members or members[0] != "mimetype":
+                return [
+                    f"Artifact ZIP first member must be 'mimetype': {path}"
+                ]
+            actual = archive.read("mimetype").decode("ascii", "replace").strip()
+    except (zipfile.BadZipFile, OSError) as exc:
+        return [f"Artifact ZIP cannot be read ({exc}): {path}"]
+
+    if actual != expected:
+        return [
+            f"Artifact mimetype is '{actual}', expected '{expected}': {path}"
+        ]
 
     return []
 
@@ -134,13 +204,163 @@ def _validate_pdf(path: Path) -> list[str]:
     return []
 
 
+def _validate_icml(path: Path) -> list[str]:
+    # pandoc emits ICML as a *fragment* meant to be pasted into an InCopy story:
+    # there is no <Document> wrapper, so the file is not well-formed XML.
+    # Requiring a root element rejected every real conversion - the tier-1
+    # validate job caught it on the first CI run. Judge the fragment instead: a
+    # story marker plus a closing tag, which a truncated write cannot satisfy.
+    try:
+        text = _read_text(path)
+    except OSError as exc:
+        return [f"ICML artifact cannot be read ({exc}): {path}"]
+
+    opened = text.count("<ParagraphStyleRange")
+    if opened == 0:
+        return [f"Artifact has no ParagraphStyleRange (ICML story marker): {path}"]
+    if opened != text.count("</ParagraphStyleRange>"):
+        return [
+            f"ICML artifact has {opened} open vs "
+            f"{text.count('</ParagraphStyleRange>')} closed ParagraphStyleRange "
+            f"(truncated write?): {path}"
+        ]
+
+    return []
+
+
+def _validate_rtf(path: Path) -> list[str]:
+    # Same story: without --standalone pandoc writes RTF *fragments* that begin
+    # with "{\\pard" rather than the "{\\rtf1" document header. A fragment is a
+    # valid artifact here, so check what truncation actually breaks: control
+    # words present, braces balanced.
+    try:
+        text = _read_text(path)
+    except OSError as exc:
+        return [f"RTF artifact cannot be read ({exc}): {path}"]
+
+    if not text.startswith("{"):
+        return [f"Artifact is not RTF (does not start with a brace): {path}"]
+    if "\\" not in text:
+        return [f"Artifact is not RTF (no control words): {path}"]
+    if text.count("{") != text.count("}"):
+        return [f"RTF artifact has unbalanced braces (truncated write?): {path}"]
+
+    return []
+
+
+def _validate_html(path: Path) -> list[str]:
+    try:
+        lowered = _read_text(path).lower()
+    except OSError as exc:
+        return [f"HTML artifact cannot be read ({exc}): {path}"]
+
+    if "<html" not in lowered and "<!doctype" not in lowered:
+        return [
+            f"Artifact is not an HTML document (no <html> or <!DOCTYPE>): {path}"
+        ]
+
+    return []
+
+
+def _validate_csv(path: Path) -> list[str]:
+    try:
+        rows = [
+            row
+            for row in csv.reader(io.StringIO(_read_text(path)))
+            if any(cell.strip() for cell in row)
+        ]
+    except (csv.Error, OSError) as exc:
+        return [f"Artifact is not valid CSV ({exc}): {path}"]
+
+    if not rows:
+        return [f"CSV artifact contains no non-empty rows: {path}"]
+
+    return []
+
+
+def _validate_srt(path: Path) -> list[str]:
+    try:
+        lines = _read_text(path).splitlines()
+    except OSError as exc:
+        return [f"SRT artifact cannot be read ({exc}): {path}"]
+
+    for index, line in enumerate(lines[:-1]):
+        if line.strip().isdigit() and "-->" in lines[index + 1]:
+            return []
+
+    return [
+        f"SRT artifact has no subtitle block "
+        f"(index line followed by an '-->' timecode): {path}"
+    ]
+
+
+def _validate_xml(path: Path) -> list[str]:
+    try:
+        ET.fromstring(_read_bytes(path))
+    except (ET.ParseError, OSError) as exc:
+        return [f"Artifact is not well-formed XML ({exc}): {path}"]
+
+    return []
+
+
+def _validate_json(path: Path) -> list[str]:
+    try:
+        json.loads(_read_text(path))
+    except (ValueError, OSError) as exc:
+        return [f"Artifact is not valid JSON ({exc}): {path}"]
+
+    return []
+
+
+def _validate_ipynb(path: Path) -> list[str]:
+    try:
+        data = json.loads(_read_text(path))
+    except (ValueError, OSError) as exc:
+        return [f"Artifact is not valid JSON ({exc}): {path}"]
+
+    if not isinstance(data, dict) or not isinstance(data.get("cells"), list):
+        return [
+            f"Artifact is not a Jupyter notebook "
+            f"(missing 'cells' list): {path}"
+        ]
+
+    return []
+
+
+def _validate_eml(path: Path) -> list[str]:
+    try:
+        text = _read_text(path)
+    except OSError as exc:
+        return [f"EML artifact cannot be read ({exc}): {path}"]
+
+    if not _EML_HEADER_PATTERN.search(text):
+        return [f"EML artifact has no RFC 5322 header line: {path}"]
+
+    return []
+
+
+# Deterministic structural checks for text/XML based formats. Formats absent
+# from this map fall through to the "exists and is non-empty" guarantee.
+_STRUCTURAL_VALIDATORS: dict[str, Callable[[Path], list[str]]] = {
+    "icml": _validate_icml,
+    "rtf": _validate_rtf,
+    "html": _validate_html,
+    "csv": _validate_csv,
+    "srt": _validate_srt,
+    "xml": _validate_xml,
+    "json": _validate_json,
+    "ipynb": _validate_ipynb,
+    "eml": _validate_eml,
+}
+
+
 def validate_artifact(path: Path | str, fmt: str) -> tuple[bool, list[str]]:
     """Validate that ``path`` is a structurally sound ``fmt`` artifact.
 
     Args:
         path: The artifact written by a converter.
         fmt: Target format, e.g. ``"docx"``, ``"pptx"``, ``"xlsx"``,
-            ``"pdf"`` or ``"html"``.
+            ``"pdf"``, ``"epub"``, ``"odt"``, ``"html"`` or ``"json"``.
 
     Returns:
         ``(True, [])`` when the artifact passes, otherwise
@@ -164,10 +384,20 @@ def validate_artifact(path: Path | str, fmt: str) -> tuple[bool, list[str]]:
         errors = _validate_ooxml(artifact, normalized)
         return (not errors), errors
 
+    if normalized in _ZIP_MIMETYPE_FORMATS:
+        errors = _validate_zip_mimetype(artifact, normalized)
+        return (not errors), errors
+
     if normalized == "pdf":
         errors = _validate_pdf(artifact)
         return (not errors), errors
 
-    # Every other format only gets the deterministic "exists and is
-    # non-empty" guarantee.
+    validator = _STRUCTURAL_VALIDATORS.get(normalized)
+    if validator is not None:
+        errors = validator(artifact)
+        return (not errors), errors
+
+    # Every other format — including "msg", an OLE compound file the
+    # standard library cannot parse — only gets the deterministic "exists
+    # and is non-empty" guarantee.
     return True, []

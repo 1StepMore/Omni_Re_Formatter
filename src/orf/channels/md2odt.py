@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 from typing import Optional
 
+from orf.converters.artifact_validator import validate_artifact
 from orf.converters.base import BaseConverter, ConversionResult
 from orf.parsers.manifest import Manifest
 from orf.parsers.frontmatter import FrontmatterMetadata
@@ -77,6 +78,15 @@ class MD2ODTConverter(BaseConverter):
                 cwd=str(input_path.parent),
                 timeout=_CONVERSION_TIMEOUT,
             )
+
+            artifact_ok, artifact_errors = validate_artifact(output_path, "odt")
+            if not artifact_ok:
+                logger.error("ODT artifact validation failed: %s", artifact_errors)
+                return ConversionResult(
+                    output_path=output_path,
+                    success=False,
+                    errors=artifact_errors,
+                )
 
             return ConversionResult(
                 output_path=output_path,
