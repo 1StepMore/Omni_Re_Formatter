@@ -38,24 +38,29 @@
 
 - **条款**：失败路径一律 `exit != 0`；`--json` 模式下 `{"success": false, "errors": [{"code", "message"}]}`，code 稳定可断言（`OUTPUT_MISSING` / `CONVERSION_ERROR` / …）。
 - **为什么**：agent 靠退出码和 code 判定，不解析人话（#122 的根因是 exit 0 掩盖失败）。
-- **测试**：`tests/test_apply_md_false_success.py::TestApplyMdNoArtifact`。
+- **代码**：`src/orf/commands/apply_md.py`、`src/orf/commands/apply_xliff.py`（`click.ClickException` 与 `SystemExit(1)` 两条路径）。
+- **测试**：`tests/test_apply_md_false_success.py::TestApplyMdNoArtifact`、`tests/test_apply_md_false_success.py::test_json_mode_keeps_converter_error_code`。
 
 ### R4 原子发布，不留半截（H3）
 
 - **条款**：先写 staged（`.result.<hash>.<ext>`），校验通过后才 `publish()` 到目标路径；任何失败路径必须 `discard(staged)`。
 - **为什么**：失败时留下半截文件，下次运行会把旧的当成本次产物（幂等被破坏）。
 - **代码**：`src/orf/converters/atomic.py`（`temp_sibling_path` / `publish` / `discard`）。
+- **测试**：`tests/test_rule_contract_atomicity.py::test_failed_conversion_leaves_no_partial_artifact`。
 
 ### R5 只有合格产物才进缓存（H3）
 
 - **条款**：`_write_cache()` 只能在 `publish()` 成功之后调用；缓存键必须包含影响产物的全部输入（输入内容 + 目标格式 + manifest + 模板 + images.json）。
 - **为什么**：缓存一旦被坏产物污染，后续所有命中都是坏的，而且看起来很快（"cache hit"）。
-- **代码**：`src/orf/cli.py`（`_cache_key_apply_md`）、`src/orf/commands/apply_md.py`。
+- **代码**：`src/orf/cli.py`（`_cache_key_apply_md`、`_write_cache`）、`src/orf/commands/apply_md.py`。
+- **测试**：`tests/test_rule_contract_atomicity.py::test_failed_conversion_writes_no_cache_entry`、`tests/test_rule_contract_atomicity.py::test_successful_conversion_is_cached`。
 
 ### R6 staged 路径不外泄（H2）
 
 - **条款**：任何面向用户/RPC 的错误信息里不得出现 `.result.<hash>`；只出现用户给的目标路径。
 - **为什么**：临时文件名让用户无法定位，也让 agent 无法据此重试。
+- **代码**：`src/orf/commands/apply_md.py`（`_first_error_text` + `staged_output` 替换）、`src/orf/commands/apply_xliff.py`。
+- **测试**：`tests/test_apply_md_false_success.py::test_converter_reason_survives_and_staged_path_never_leaks`。
 
 ## 已删除 / 明确不做
 
