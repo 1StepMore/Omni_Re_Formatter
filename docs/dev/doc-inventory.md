@@ -21,4 +21,4 @@
 | docs/dev/mcp-security.md | 101 |
 | docs/dev/production-matrix.md | 58 |
 | docs/dev/xliff-backfill.md | 33 |
-| docs/rules/conversion-contract.md | 70 |
+| docs/rules/conversion-contract.md | 75 |

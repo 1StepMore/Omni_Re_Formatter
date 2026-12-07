@@ -223,3 +223,5 @@ jobs:
         run: python -m pip install -e .
       - name: "Blocking: doc-inventory + governance consistency (C1–C7)"
         run: python scripts/doc_inventory.py --check
+      - name: "Blocking: rule card claims resolve (docs/rules → code + tests)"
+        run: python scripts/check_decision_layer.py
