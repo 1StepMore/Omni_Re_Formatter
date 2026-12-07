@@ -155,6 +155,20 @@ def write_minimal_artifact(path, fmt):
     return p
 
 
+@pytest.fixture(autouse=True)
+def _isolate_orf_cache(tmp_path_factory, monkeypatch):
+    """Give every test its own ORF content cache.
+
+    Without this, tests that exercise the CLI share ``~/.omni_cache/orf`` with
+    whatever the developer converted locally, so the same commit could pass on a
+    clean CI runner and fail (or pass for the wrong reason) on a working machine:
+    a cache hit copies a previously produced artifact instead of exercising the
+    converter. Tests that need to assert on cache behaviour set OMNI_CACHE_DIR
+    themselves, which overrides this value.
+    """
+    monkeypatch.setenv("OMNI_CACHE_DIR", str(tmp_path_factory.mktemp("omni_cache")))
+
+
 @pytest.fixture
 def sample_md_content() -> str:
     """Sample markdown content for testing."""
