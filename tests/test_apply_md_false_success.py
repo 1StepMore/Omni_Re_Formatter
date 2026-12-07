@@ -25,7 +25,7 @@ from orf.converters.base import ConversionResult
 
 _ORF_ROOT = Path(__file__).resolve().parents[1]
 _ORF_SRC = _ORF_ROOT / "src"
-_MISSING_OUTPUT_MARKER = "转换器报告成功但未产出文件"
+_MISSING_OUTPUT_MARKER = "converter produced no artifact"
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32",
@@ -236,3 +236,35 @@ class TestApplyXliffNoArtifact:
         assert _MISSING_OUTPUT_MARKER in result.output
         assert "Created" not in result.output
         assert not output.exists()
+
+
+def test_converter_reason_survives_and_staged_path_never_leaks(tmp_path: Path) -> None:
+    """A converter that fails on its own terms keeps its reason.
+
+    Regression for the #126 follow-up: the artifact-existence check ran first and
+    replaced the real cause ("codec can't decode byte ...") with a bare
+    "no artifact", and the quoted staged temp name leaked into the message.
+    """
+    src = tmp_path / "bad.md"
+    src.write_bytes(
+        b"---\nsource_lang: en\ntarget_lang: zh\n---\n\n# Bad\n\n\xff\xfe\x00 broken\n"
+    )
+    out = tmp_path / "out" / "bad.html"
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(_ORF_SRC) + (
+        os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
+    )
+    proc = subprocess.run(
+        [sys.executable, "-m", "orf", "apply-md", str(src), "--target-format", "html", "-o", str(out)],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+
+    assert proc.returncode != 0, proc.stdout
+    assert "Error: Conversion failed" in proc.stderr, proc.stderr
+    assert "decode" in proc.stderr, proc.stderr
+    assert ".result." not in proc.stderr, proc.stderr
+    assert not out.exists()

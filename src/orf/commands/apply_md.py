@@ -23,6 +23,19 @@ from orf.logging import get_logger
 logger = get_logger("cli")
 
 
+def _first_error_text(errors: Any) -> str:
+    """Return the first converter/validator error as plain text, or "".
+
+    ``ConversionResult.errors`` holds either strings or ``ErrorDetail``
+    objects (the channels are not consistent), so both shapes are accepted.
+    """
+    for item in errors or []:
+        text = getattr(item, "message", None) or str(item)
+        if text:
+            return str(text)
+    return ""
+
+
 @click.command("apply-md")
 @click.argument("input_md", type=click.Path(exists=True))
 @click.option(
@@ -437,19 +450,25 @@ def apply_md(
 
     result.output_path = output_path
 
-    # Decide from the staged artifact, not from result.success: a converter may
-    # report success while writing nothing, or fail validation on an artifact it
-    # never created. "No file" and "file exists but is malformed" are different
-    # failures and must not share a message.
+    # Two different failures, two different messages:
+    #   - the converter wrote no artifact at all  -> "no artifact" (ORF#122)
+    #   - the artifact exists but failed checks   -> keep the specific error
+    # The converter's own error is still surfaced in the first case, because
+    # "no artifact" alone hides the reason (e.g. a decode error) behind a
+    # symptom, and the staged temp name must never reach the user.
     if not staged_output.exists():
-        # ORF#122: success must mean an artifact exists. Never fall through to
-        # the success branch (and "Created <path>") when the converter wrote
-        # nothing — a stale output from an earlier run must not mask this.
-        # Report the user-facing path, never the staged temp name.
         discard(staged_output)
         result.success = False
-        missing_message = f"转换器报告成功但未产出文件：{output_path}"
+        # The reason may quote the staged temp path; the user must only ever
+        # see the path they asked for.
+        reason = _first_error_text(result.errors).replace(str(staged_output), str(output_path))
+        missing_message = (
+            f"Conversion failed: converter produced no artifact at {output_path}"
+        )
+        if reason:
+            missing_message += f" ({reason})"
         result.errors = [ErrorDetail(code="OUTPUT_MISSING", message=missing_message)]
+        logger.error(missing_message)
         logger.error(missing_message)
         if output_json:
             click.echo(
