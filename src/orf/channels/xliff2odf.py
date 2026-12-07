@@ -7,9 +7,10 @@ import subprocess
 from pathlib import Path
 from typing import Any, Optional
 
+from orf.converters.artifact_validator import validate_artifact
 from orf.converters.base import BaseConverter, ConversionResult
-from orf.logging import get_logger
 from orf.converters.options import ConverterOptions
+from orf.logging import get_logger
 
 logger = get_logger("channel.xliff2odf")
 
@@ -169,12 +170,16 @@ class XLIFF2ODFConverter(BaseConverter):
                 errors=[error_msg],
             )
 
-        # 5. Verify output was created
-        if not output_path.exists():
+        # 5. Validate the produced artifact's structure before reporting
+        # success (rc=0 alone is not proof: a truncated or empty .odt can
+        # still be written by a misbehaving backend).
+        artifact_ok, artifact_errors = validate_artifact(output_path, "odt")
+        if not artifact_ok:
+            logger.error("ODT artifact validation failed: %s", artifact_errors)
             return ConversionResult(
                 output_path=output_path,
                 success=False,
-                errors=["xliff2odf completed but output file was not created"],
+                errors=artifact_errors,
             )
 
         return ConversionResult(
