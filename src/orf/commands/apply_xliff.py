@@ -361,7 +361,8 @@ def apply_xliff(
             skeleton_path=input_path,
             original_json_path=orig_json_path,
         )
-        if conv_result.get("success", True):
+        reported_success = bool(conv_result.get("success", False))
+        if reported_success and output_path.exists():
             _write_cache(cache_key, output_path, ".json", no_cache=no_cache)
             logger.info(f"JSON XLIFF backfill successful: {output_path}")
             if output_json:
@@ -376,7 +377,12 @@ def apply_xliff(
                 click.echo(f"Created {output_path}")
         else:
             logger.error("JSON XLIFF backfill failed")
-            err_msg = conv_result.get("error", "Unknown error")
+            if reported_success:
+                # ORF#122: success without an artifact is not success.
+                err_msg = f"转换器报告成功但未产出文件：{output_path}"
+                logger.error(err_msg)
+            else:
+                err_msg = conv_result.get("error", "Unknown error")
             if output_json:
                 click.echo(_safe_json_dumps({
                     "success": False,
@@ -419,6 +425,30 @@ def apply_xliff(
         )
 
     result = converter.convert(input_path, xliff_path, output_path, options=opts)
+
+    # ORF#122: a converter may report success while writing nothing (or while
+    # a wrapper swallows the failure). Never let that reach "Created <path>".
+    if result.success and not output_path.exists():
+        missing_message = f"转换器报告成功但未产出文件：{output_path}"
+        logger.error(missing_message)
+        if output_json:
+            click.echo(
+                _safe_json_dumps(
+                    {
+                        "success": False,
+                        "output_path": str(output_path),
+                        "errors": [
+                            {"code": "OUTPUT_MISSING", "message": missing_message}
+                        ],
+                        "warnings": [
+                            _warning_item_to_dict(w) for w in result.warnings
+                        ],
+                        "metadata": result.metadata,
+                    }
+                )
+            )
+            raise SystemExit(1)
+        raise click.ClickException(missing_message)
 
     if result.success and images:
         import tempfile

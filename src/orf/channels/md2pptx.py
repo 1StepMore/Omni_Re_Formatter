@@ -186,11 +186,27 @@ class MD2PPTXConverter(BaseConverter):
                 cmd,
                 capture_output=True,
                 text=True,
-                check=True,
+                check=False,
                 timeout=_CONVERSION_TIMEOUT,
             )
 
             logger.debug(f"md2pptx output: {result.stdout}")
+
+            # ORF#122: never report success when the converter exited non-zero.
+            if result.returncode != 0:
+                stderr_summary = (result.stderr or result.stdout or "").strip()
+                if len(stderr_summary) > 500:
+                    stderr_summary = stderr_summary[:500] + "..."
+                logger.error(
+                    "md2pptx exited with code %s: %s",
+                    result.returncode, stderr_summary or "<no stderr>",
+                )
+                detail = f": {stderr_summary}" if stderr_summary else ""
+                return ConversionResult(
+                    output_path=output_path,
+                    success=False,
+                    errors=[f"md2pptx exit {result.returncode}{detail}"],
+                )
             if result.stderr:
                 logger.warning(f"md2pptx stderr: {result.stderr}")
 
