@@ -205,29 +205,45 @@ def _validate_pdf(path: Path) -> list[str]:
 
 
 def _validate_icml(path: Path) -> list[str]:
+    # pandoc emits ICML as a *fragment* meant to be pasted into an InCopy story:
+    # there is no <Document> wrapper, so the file is not well-formed XML.
+    # Requiring a root element rejected every real conversion - the tier-1
+    # validate job caught it on the first CI run. Judge the fragment instead: a
+    # story marker plus a closing tag, which a truncated write cannot satisfy.
     try:
-        root = ET.fromstring(_read_bytes(path))
-    except (ET.ParseError, OSError) as exc:
-        return [f"Artifact is not well-formed XML ({exc}): {path}"]
+        text = _read_text(path)
+    except OSError as exc:
+        return [f"ICML artifact cannot be read ({exc}): {path}"]
 
-    # Tolerate a namespace-qualified root, but the local name is fixed.
-    tag = root.tag.rsplit("}", 1)[-1]
-    if tag != "Document":
+    opened = text.count("<ParagraphStyleRange")
+    if opened == 0:
+        return [f"Artifact has no ParagraphStyleRange (ICML story marker): {path}"]
+    if opened != text.count("</ParagraphStyleRange>"):
         return [
-            f"ICML root element is '{tag}', expected 'Document': {path}"
+            f"ICML artifact has {opened} open vs "
+            f"{text.count('</ParagraphStyleRange>')} closed ParagraphStyleRange "
+            f"(truncated write?): {path}"
         ]
 
     return []
 
 
 def _validate_rtf(path: Path) -> list[str]:
+    # Same story: without --standalone pandoc writes RTF *fragments* that begin
+    # with "{\\pard" rather than the "{\\rtf1" document header. A fragment is a
+    # valid artifact here, so check what truncation actually breaks: control
+    # words present, braces balanced.
     try:
-        header = _read_bytes(path)[:8]
+        text = _read_text(path)
     except OSError as exc:
         return [f"RTF artifact cannot be read ({exc}): {path}"]
 
-    if not header.startswith(b"{\\rtf"):
-        return [f"Artifact is not an RTF document (missing '{{\\rtf'): {path}"]
+    if not text.startswith("{"):
+        return [f"Artifact is not RTF (does not start with a brace): {path}"]
+    if "\\" not in text:
+        return [f"Artifact is not RTF (no control words): {path}"]
+    if text.count("{") != text.count("}"):
+        return [f"RTF artifact has unbalanced braces (truncated write?): {path}"]
 
     return []
 
