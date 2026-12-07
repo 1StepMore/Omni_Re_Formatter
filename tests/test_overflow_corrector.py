@@ -6,7 +6,6 @@ from unittest.mock import patch, MagicMock
 import pytest
 from orf.ai.overflow_corrector import (
     OverflowCorrector,
-    OverflowIssueFixed,
     EXPANSION_RATIOS,
 )
 from orf.ai.layout_analyzer import OverflowIssue, Severity
@@ -142,13 +141,13 @@ class TestOverflowCorrector:
         
         assert result == []
 
-    def test_correct_document_fixed_issues(
+    def test_correct_document_reports_unresolved_issues(
         self, 
         corrector: OverflowCorrector, 
         mock_analyzer: MagicMock,
         tmp_path: Path
     ):
-        """Corrects issues that exceed max_overflow."""
+        """Issues that exceed max_overflow come back as unresolved, not "fixed"."""
         doc_path = tmp_path / "test.pdf"
         doc_path.write_text("dummy")
         
@@ -163,13 +162,9 @@ class TestOverflowCorrector:
         
         result = corrector.correct_document(doc_path, max_overflow=10.0)
         
-        assert len(result) == 1
-        fixed = result[0]
-        assert fixed.element_id == "p_001"
-        assert fixed.original_text == issue.original_text
-        assert len(fixed.suggested_text) < len(fixed.original_text)
-        assert fixed.overflow_percentage == 35.0
-        assert fixed.method == "llm_shorten_placeholder"
+        assert result == [issue]
+        # The text is reported as-is: no truncated rewrite is invented.
+        assert result[0].original_text == issue.original_text
 
     def test_correct_document_multiple_issues(
         self, 
@@ -177,7 +172,7 @@ class TestOverflowCorrector:
         mock_analyzer: MagicMock,
         tmp_path: Path
     ):
-        """Corrects multiple overflow issues."""
+        """Reports every overflow issue that exceeds the limit."""
         doc_path = tmp_path / "test.pdf"
         doc_path.write_text("dummy")
         
@@ -195,72 +190,7 @@ class TestOverflowCorrector:
         
         result = corrector.correct_document(doc_path, max_overflow=10.0)
         
-        assert len(result) == 3
-
-    def test_generate_shorter_text_returns_none_for_short_text(
-        self, 
-        corrector: OverflowCorrector, 
-        mock_analyzer: MagicMock
-    ):
-        """Returns None when text cannot be shortened further."""
-        issue = OverflowIssue(
-            file_path="/path/doc.pdf",
-            element_id="p_001",
-            original_text="Short",
-            overflow_percentage=20.0,
-            severity=Severity.MEDIUM,
-        )
-        
-        # Test with very short text (only 1-2 words)
-        result = corrector._generate_shorter_text(issue)
-        # Short text may not be shortened or result may be None
-        # depending on implementation
-        assert result is None or isinstance(result, OverflowIssueFixed)
-
-    def test_generate_shorter_text_shortens_long_text(
-        self, 
-        corrector: OverflowCorrector, 
-        mock_analyzer: MagicMock
-    ):
-        """Successfully shortens text that exceeds overflow threshold."""
-        issue = OverflowIssue(
-            file_path="/path/doc.pdf",
-            element_id="p_001",
-            original_text="This is a very long text element that needs to be shortened to fit",
-            overflow_percentage=30.0,
-            severity=Severity.MEDIUM,
-        )
-        
-        result = corrector._generate_shorter_text(issue)
-        
-        assert result is not None
-        assert len(result.suggested_text) < len(result.original_text)
-        assert "..." in result.suggested_text
-
-    def test_suggest_shorter_translation_basic(
-        self, 
-        corrector: OverflowCorrector
-    ):
-        """Returns shorter version of text."""
-        original = "This is a longer text that should be condensed"
-        result = corrector.suggest_shorter_translation(original, "zh")
-        
-        # Should be shorter or equal to original
-        assert len(result) <= len(original)
-
-    def test_suggest_shorter_translation_respects_ratio(
-        self, 
-        corrector: OverflowCorrector
-    ):
-        """Respects max_length_ratio parameter."""
-        original = "one two three four five six seven eight nine ten"
-        result = corrector.suggest_shorter_translation(original, "de", max_length_ratio=0.5)
-        
-        # Should be approximately 50% or less of original length
-        words = original.split()
-        result_words = result.replace("...", "").split()
-        # Account for ellipsis
-        assert len(result_words) <= len(words)
+        assert result == issues
 
 
 class TestExpansionRatios:
