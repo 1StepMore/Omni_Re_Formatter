@@ -34,11 +34,11 @@ def _fake_pandoc_success(output: Path):
     def _side_effect(cmd, **kwargs):
         target = Path(cmd[cmd.index("-o") + 1])
         target.parent.mkdir(parents=True, exist_ok=True)
-        import docx
+        # python-docx is not a runtime dependency of ORF, so CI has no `docx`
+        # module; build the package with the shared conftest helper instead.
+        from conftest import write_minimal_artifact
 
-        document = docx.Document()
-        document.add_paragraph("converted")
-        document.save(str(target))
+        write_minimal_artifact(target, "docx")
         return MagicMock(returncode=0, stdout="", stderr="")
 
     return _side_effect

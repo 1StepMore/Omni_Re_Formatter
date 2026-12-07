@@ -11,11 +11,13 @@ from orf.converters.artifact_validator import validate_artifact
 
 
 def _write_valid_docx(path: Path) -> None:
-    import docx
+    # Build the package with the shared conftest helper instead of python-docx:
+    # python-docx/python-pptx are NOT runtime dependencies of ORF (they are only
+    # used opportunistically by the validator), so CI does not install them and
+    # the tests must not import them.
+    from conftest import write_minimal_artifact
 
-    document = docx.Document()
-    document.add_paragraph("hello artifact")
-    document.save(str(path))
+    write_minimal_artifact(path, "docx")
 
 
 def test_valid_docx_passes(tmp_path: Path) -> None:
@@ -105,11 +107,10 @@ def test_invalid_pdf_header_fails(tmp_path: Path) -> None:
 
 
 def test_valid_pptx_passes(tmp_path: Path) -> None:
-    import pptx
+    from conftest import write_minimal_artifact
 
     artifact = tmp_path / "valid.pptx"
-    presentation = pptx.Presentation()
-    presentation.save(str(artifact))
+    write_minimal_artifact(artifact, "pptx")
 
     ok, errors = validate_artifact(artifact, "pptx")
 
