@@ -180,9 +180,13 @@ def write_minimal_artifact(path, fmt):
                     'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"/>',
                 )
     elif fmt == "icml":
+        # pandoc emits ICML as a fragment (no <Document> wrapper), so the
+        # minimal artifact must look like one: a story marker with a matching
+        # closing tag, which is what the validator checks for.
         p.write_text(
-            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            '<Document DOMVersion="8.0" Self="doc"/>',
+            '<ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/Body">'
+            "<CharacterStyleRange><Content>placeholder</Content>"
+            "</CharacterStyleRange></ParagraphStyleRange>",
             encoding="utf-8",
         )
     elif fmt == "rtf":
