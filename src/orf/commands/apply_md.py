@@ -10,6 +10,7 @@ from typing import Any, Optional
 import click
 
 from orf.converters.atomic import discard, publish, temp_sibling_path
+from orf.converters.base import ErrorDetail
 from orf.converters.options import ConverterOptions
 from orf.parsers.manifest import parse_manifest, find_manifest, ManifestParseError
 from orf.parsers.frontmatter import (
@@ -436,9 +437,43 @@ def apply_md(
 
     result.output_path = output_path
 
-    if not result.success:
+    # Decide from the staged artifact, not from result.success: a converter may
+    # report success while writing nothing, or fail validation on an artifact it
+    # never created. "No file" and "file exists but is malformed" are different
+    # failures and must not share a message.
+    if not staged_output.exists():
+        # ORF#122: success must mean an artifact exists. Never fall through to
+        # the success branch (and "Created <path>") when the converter wrote
+        # nothing — a stale output from an earlier run must not mask this.
+        # Report the user-facing path, never the staged temp name.
         discard(staged_output)
-    elif staged_output.exists():
+        result.success = False
+        missing_message = f"转换器报告成功但未产出文件：{output_path}"
+        result.errors = [ErrorDetail(code="OUTPUT_MISSING", message=missing_message)]
+        logger.error(missing_message)
+        if output_json:
+            click.echo(
+                _safe_json_dumps(
+                    {
+                        "success": False,
+                        "output_path": str(output_path),
+                        "errors": [{"code": "OUTPUT_MISSING", "message": missing_message}],
+                        "warnings": [
+                            _warning_item_to_dict(w) for w in result.warnings
+                        ],
+                        "metadata": result.metadata,
+                    }
+                )
+            )
+            raise SystemExit(1)
+        raise click.ClickException(missing_message)
+
+    if not result.success:
+        # The artifact exists but failed validation (corrupt file, non-zero
+        # pandoc exit that still left a partial file, ...). Keep the specific
+        # converter/validator error instead of flattening it to OUTPUT_MISSING.
+        discard(staged_output)
+    else:
         try:
             publish(staged_output, output_path)
         except OSError as e:
@@ -465,30 +500,6 @@ def apply_md(
                     )
             except Exception as e:
                 logger.debug(f"Post-conversion image injection skipped or failed: {e}")
-    else:
-        # ORF#122: success must mean an artifact exists. Never fall through to
-        # the success branch (and "Created <path>") when the converter wrote
-        # nothing — a stale output from an earlier run must not mask this.
-        discard(staged_output)
-        result.success = False
-        missing_message = f"转换器报告成功但未产出文件：{output_path}"
-        logger.error(missing_message)
-        if output_json:
-            click.echo(
-                _safe_json_dumps(
-                    {
-                        "success": False,
-                        "output_path": str(output_path),
-                        "errors": [{"code": "OUTPUT_MISSING", "message": missing_message}],
-                        "warnings": [
-                            _warning_item_to_dict(w) for w in result.warnings
-                        ],
-                        "metadata": result.metadata,
-                    }
-                )
-            )
-            raise SystemExit(1)
-        raise click.ClickException(missing_message)
 
     if result.success:
         _write_cache(cache_key, output_path, f".{target_format}", no_cache=no_cache)
