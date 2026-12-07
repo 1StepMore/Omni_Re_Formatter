@@ -51,6 +51,8 @@ dev = [
     "moto>=5.0.0",
     "build>=1.0.0",   # for test_packaging (python -m build)
     "pip>=24.0.0",    # for test_packaging (subprocess python -m pip install -e .)
+    "pillow>=10.0",   # tests/conftest.py: 直接构造图片夹具，不依赖 weasyprint 的传递引入
+    "tomli>=2.0; python_version < '3.11'",  # tests/test_packaging.py 的 TOML 回退分支
 ]
 test = ["coverage"]
 weasyprint = ["weasyprint>=60.0"]
