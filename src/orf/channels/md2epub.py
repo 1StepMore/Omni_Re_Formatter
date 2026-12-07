@@ -9,6 +9,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Optional
 
+from orf.converters.artifact_validator import validate_artifact
 from orf.converters.base import BaseConverter, ConversionResult
 from orf.parsers.manifest import Manifest
 from orf.parsers.frontmatter import FrontmatterMetadata
@@ -136,6 +137,15 @@ class MD2EPUBConverter(BaseConverter):
                 timeout=_CONVERSION_TIMEOUT,
                 env=_deterministic_pandoc_env(input_path),
             )
+
+            artifact_ok, artifact_errors = validate_artifact(output_path, "epub")
+            if not artifact_ok:
+                logger.error("EPUB artifact validation failed: %s", artifact_errors)
+                return ConversionResult(
+                    output_path=output_path,
+                    success=False,
+                    errors=artifact_errors,
+                )
 
             return ConversionResult(
                 output_path=output_path,

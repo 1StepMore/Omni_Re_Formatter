@@ -119,6 +119,10 @@ def write_minimal_artifact(path, fmt):
     reopens DOCX/PPTX with python-docx/python-pptx, which requires a content
     types override and package relationships — a bare ZIP with one member is
     rejected by those parsers.
+
+    EPUB/ODT placeholders keep ``mimetype`` as the first, uncompressed ZIP
+    member (the position is part of both container specs), and ICML/RTF use
+    the minimal text shape their validators check.
     """
     import zipfile
 
@@ -148,6 +152,44 @@ def write_minimal_artifact(path, fmt):
                     '<Relationships xmlns="http://schemas.openxmlformats.org/'
                     'package/2006/relationships"/>',
                 )
+    elif fmt in ("epub", "odt"):
+        mimetype = (
+            "application/epub+zip"
+            if fmt == "epub"
+            else "application/vnd.oasis.opendocument.text"
+        )
+        with zipfile.ZipFile(p, "w") as archive:
+            # First and uncompressed: both specs require this position.
+            archive.writestr("mimetype", mimetype)
+            if fmt == "epub":
+                archive.writestr(
+                    "META-INF/container.xml",
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<container version="1.0" '
+                    'xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                    '<rootfiles>'
+                    '<rootfile full-path="OEBPS/content.opf" '
+                    'media-type="application/oebps-package+xml"/>'
+                    "</rootfiles></container>",
+                )
+            else:
+                archive.writestr(
+                    "content.xml",
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<office:document-content '
+                    'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"/>',
+                )
+    elif fmt == "icml":
+        p.write_text(
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Document DOMVersion="8.0" Self="doc"/>',
+            encoding="utf-8",
+        )
+    elif fmt == "rtf":
+        p.write_text(
+            "{\\rtf1\\ansi\\deff0 {\\fonttbl {\\f0 Times;}}\\f0 placeholder}",
+            encoding="utf-8",
+        )
     elif fmt == "pdf":
         p.write_bytes(b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n")
     else:

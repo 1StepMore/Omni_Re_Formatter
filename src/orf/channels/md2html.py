@@ -7,6 +7,7 @@ from typing import Optional
 
 import markdown
 
+from orf.converters.artifact_validator import validate_artifact
 from orf.converters.base import BaseConverter, ConversionResult
 from orf.parsers.manifest import Manifest
 from orf.parsers.frontmatter import FrontmatterMetadata
@@ -101,6 +102,15 @@ class MD2HTMLConverter(BaseConverter):
             output_path.write_text(html, encoding="utf-8")
 
             logger.info(f"Converted {input_path} to HTML using markdown library")
+
+            artifact_ok, artifact_errors = validate_artifact(output_path, "html")
+            if not artifact_ok:
+                logger.error("HTML artifact validation failed: %s", artifact_errors)
+                return ConversionResult(
+                    output_path=output_path,
+                    success=False,
+                    errors=artifact_errors,
+                )
 
             return ConversionResult(
                 output_path=output_path,

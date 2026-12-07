@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Optional
 from xml.etree.ElementTree import Element, SubElement, tostring
 
+from orf.converters.artifact_validator import validate_artifact
 from orf.converters.base import BaseConverter, ConversionResult
 from orf.parsers.manifest import Manifest
 from orf.parsers.frontmatter import FrontmatterMetadata
@@ -186,6 +187,15 @@ class MD2XMLConverter(BaseConverter):
             output_path.write_text(f'<?xml version="1.0" encoding="UTF-8"?>\n{xml_str}', encoding="utf-8")
 
             logger.debug(f"XML written: {output_path} with {len(elements)} elements")
+
+            artifact_ok, artifact_errors = validate_artifact(output_path, "xml")
+            if not artifact_ok:
+                logger.error("XML artifact validation failed: %s", artifact_errors)
+                return ConversionResult(
+                    output_path=output_path,
+                    success=False,
+                    errors=artifact_errors,
+                )
 
             return ConversionResult(
                 output_path=output_path,

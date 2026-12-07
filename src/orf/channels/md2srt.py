@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from typing import Optional
 
+from orf.converters.artifact_validator import validate_artifact
 from orf.converters.base import BaseConverter, ConversionResult
 from orf.parsers.manifest import Manifest
 from orf.parsers.frontmatter import FrontmatterMetadata
@@ -60,6 +61,9 @@ class MD2SRTConverter(BaseConverter):
 
             if not srt_blocks:
                 logger.info("No SRT blocks found, passthrough input")
+                # Passthrough mode copies the (non-SRT) source document; it is
+                # this channel's documented "nothing to extract" contract, so
+                # there is no SRT artifact to structurally validate.
                 output_path.write_text(content, encoding="utf-8")
                 return ConversionResult(
                     output_path=output_path,
@@ -70,6 +74,15 @@ class MD2SRTConverter(BaseConverter):
             output_path.write_text(srt_blocks, encoding="utf-8")
             blocks_count = len(re.findall(r"^\d+$", srt_blocks, re.MULTILINE))
             logger.info(f"Extracted {blocks_count} SRT blocks to {output_path}")
+
+            artifact_ok, artifact_errors = validate_artifact(output_path, "srt")
+            if not artifact_ok:
+                logger.error("SRT artifact validation failed: %s", artifact_errors)
+                return ConversionResult(
+                    output_path=output_path,
+                    success=False,
+                    errors=artifact_errors,
+                )
 
             return ConversionResult(
                 output_path=output_path,
