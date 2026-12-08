@@ -173,6 +173,11 @@ jobs:
 
       - name: Clone 3 sub-repos into the suite (workspace members for uv sync)
         working-directory: suite
+        # 本仓钉到 PR head 的 SHA（其余两仓仍用 main）：否则这个 job 验证的是
+        # main 上的 pyproject + 套件 lock，只改本仓 pyproject 的 PR 会「假绿」、
+        # 合并后 main 才变红，且 revert PR 永远绿不了（死锁）。见 suite#461。
+        env:
+          OMNI_ORF_REF: ${{ github.event.pull_request.head.sha || 'main' }}
         run: bash scripts/clone_subrepos.sh
 
       - name: uv sync (root workspace)
