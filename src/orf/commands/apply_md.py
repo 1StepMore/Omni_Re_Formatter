@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import os
 import sys
 from pathlib import Path
@@ -45,6 +46,84 @@ def _first_error_text(errors: Any) -> str:
         if text:
             return str(text)
     return ""
+
+
+def _exception_message(exc: BaseException) -> str:
+    """User-facing text for an exception, without internal staging paths.
+
+    ``OSError`` carries the offending filename, which may be a staged temp
+    sibling; only ``strerror`` ("Permission denied", "Is a directory") is
+    safe to surface (§R6).
+    """
+    if isinstance(exc, OSError):
+        return exc.strerror or exc.__class__.__name__
+    return str(exc) or exc.__class__.__name__
+
+
+def _emit_json_error(code: str, message: str) -> None:
+    """Write one machine-readable failure object to stdout (§R3)."""
+    from orf.cli import _safe_json_dumps
+
+    click.echo(
+        _safe_json_dumps(
+            {
+                "success": False,
+                "output_path": None,
+                "errors": [
+                    {
+                        "code": code,
+                        "message": message,
+                        "recovery_strategy": None,
+                    }
+                ],
+                "warnings": [],
+                "metadata": {},
+            }
+        )
+    )
+
+
+def _json_failure_boundary(fn: Any) -> Any:
+    """Last-resort error boundary for ``apply-md --json`` (§R3).
+
+    The command body handles all expected failures itself. This catches
+    anything it did not: under ``--json`` stdout must stay one parseable
+    object with ``success: false`` and an ``errors[].code``, never a
+    traceback. Without ``--json`` the same failure is reported as a normal
+    human-readable CLI error.
+    """
+
+    @functools.wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return fn(*args, **kwargs)
+        except click.exceptions.Abort:
+            raise
+        except click.ClickException as exc:
+            if not kwargs.get("output_json"):
+                raise
+            _emit_json_error("CONVERSION_ERROR", exc.format_message())
+            raise SystemExit(exc.exit_code)
+        except Exception as exc:  # expected: CLI last-resort boundary (#138)
+            logger.error("Unhandled error in apply-md: %s", exc)
+            if not kwargs.get("output_json"):
+                raise click.ClickException(
+                    f"Unexpected error: {_exception_message(exc)}"
+                ) from exc
+            _emit_json_error("INTERNAL_ERROR", _exception_message(exc))
+            raise SystemExit(1)
+
+    return wrapper
+
+
+def _finalize_error_message(output_path: Path, exc: OSError) -> str:
+    """Clean reason for a failed publish, never the staged temp name (§R6)."""
+    if isinstance(exc, IsADirectoryError) or output_path.is_dir():
+        return f"Output path is a directory, not a file: {output_path}"
+    return (
+        f"Output path is not writable: {output_path} "
+        f"({exc.strerror or exc.__class__.__name__})"
+    )
 
 
 @click.command("apply-md")
@@ -137,6 +216,7 @@ def _first_error_text(errors: Any) -> str:
     default=None,
     help="拒绝超过此大小 (MB) 的文件",
 )
+@_json_failure_boundary
 def apply_md(
     input_md: str,
     target_format: str,
@@ -510,7 +590,23 @@ def apply_md(
             publish(staged_output, output_path)
         except OSError as e:
             discard(staged_output)
-            raise click.ClickException(f"Failed to finalize output {output_path}: {e}")
+            message = _finalize_error_message(output_path, e)
+            if output_json:
+                click.echo(
+                    _safe_json_dumps(
+                        {
+                            "success": False,
+                            "output_path": str(output_path),
+                            "errors": [
+                                {"code": "OUTPUT_NOT_WRITABLE", "message": message}
+                            ],
+                            "warnings": [],
+                            "metadata": {},
+                        }
+                    )
+                )
+                raise SystemExit(1)
+            raise click.ClickException(message)
 
         # Post-conversion image injection (XLIFF path only — MD2DOCX.inject_images is a no-op)
         if images_raw_data and target_format == "docx":
