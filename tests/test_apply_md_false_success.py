@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import stat
 import subprocess
 import sys
@@ -35,10 +36,20 @@ pytestmark = pytest.mark.skipif(
 
 
 def _write_fake_pandoc(bin_dir: Path, exit_code: int) -> Path:
-    """Create a `pandoc` executable that exits without writing output."""
+    """Create a `pandoc` executable that records the call, then exits.
+
+    The sentinel matters: without it, a broken PATH injection silently lets the
+    *real* pandoc run, and the assertions below then read as product failures
+    instead of fixture failures (ORF#136).
+    """
     bin_dir.mkdir(parents=True, exist_ok=True)
     fake = bin_dir / "pandoc"
-    fake.write_text(f"#!/bin/sh\nexit {exit_code}\n", encoding="utf-8")
+    fake.write_text(
+        "#!/bin/sh\n"
+        f"echo called >> {shlex.quote(str(bin_dir / 'pandoc.called'))}\n"
+        f"exit {exit_code}\n",
+        encoding="utf-8",
+    )
     fake.chmod(fake.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     return fake
 
@@ -49,6 +60,12 @@ def _cli_env(fake_bin: Path) -> dict[str, str]:
         os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
     )
     env["PATH"] = str(fake_bin) + os.pathsep + env.get("PATH", "")
+    # ORF#136: these cases drive a real pandoc-failure path through a fake
+    # binary on PATH. The suite's CI job exports OMNI_TEST_FAKE_PANDOC=1 to
+    # short-circuit external tools, which monkey-patches subprocess.run into a
+    # *successful* stub — the failure we assert on can then never happen and
+    # the case reads as a product bug (it is a fixture/environment clash).
+    env.pop("OMNI_TEST_FAKE_PANDOC", None)
     env.setdefault("ORF_MCP_ALLOWED_DIRS", "/tmp")
     return env
 
@@ -56,7 +73,8 @@ def _cli_env(fake_bin: Path) -> dict[str, str]:
 def _run_apply_md(
     tmp_path: Path, fake_bin: Path, source: Path, output: Path, *extra: str
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    env = _cli_env(fake_bin)
+    proc = subprocess.run(
         [
             sys.executable,
             "-m",
@@ -73,9 +91,16 @@ def _run_apply_md(
         capture_output=True,
         text=True,
         check=False,
-        env=_cli_env(fake_bin),
+        env=env,
         timeout=120,
     )
+    # Prove the fake binary was the pandoc that ran. Otherwise the real
+    # pandoc's success would surface as a product failure (ORF#136).
+    assert (fake_bin / "pandoc.called").exists(), (
+        "fake pandoc was never executed; PATH injection ineffective "
+        f"(PATH[0]={env['PATH'].split(os.pathsep)[0]})"
+    )
+    return proc
 
 
 @pytest.fixture
