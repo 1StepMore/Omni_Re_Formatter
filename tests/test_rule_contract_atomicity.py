@@ -30,6 +30,10 @@ def _run_apply_md(args: list[str], cache_dir: Path) -> subprocess.CompletedProce
         os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
     )
     env["OMNI_CACHE_DIR"] = str(cache_dir)
+    # ORF#136: the suite's CI job sets OMNI_TEST_FAKE_PANDOC=1, which turns
+    # subprocess.run into a *successful* stub. These cases assert on real
+    # cache-eligibility rules, so the stub must not be active here.
+    env.pop("OMNI_TEST_FAKE_PANDOC", None)
     return subprocess.run(
         [sys.executable, "-m", "orf", "apply-md", *args],
         capture_output=True,

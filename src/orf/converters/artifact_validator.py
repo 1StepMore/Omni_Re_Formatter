@@ -121,7 +121,7 @@ def _validate_ooxml(path: Path, fmt: str) -> list[str]:
             # Optional parser not installed — the ZIP checks above already
             # proved the container is structurally valid.
             return []
-        except Exception as exc:  # parser raises many library-specific errors
+        except Exception as exc:  # expected: library-specific parser errors, surfaced as an error string below
             return [f"Artifact cannot be parsed as {fmt.upper()} ({exc}): {path}"]
 
     return []
@@ -198,7 +198,7 @@ def _validate_pdf(path: Path) -> list[str]:
 
     try:
         opener(str(path))
-    except Exception as exc:  # parser raises many library-specific errors
+    except Exception as exc:  # expected: library-specific parser errors, surfaced as an error string below
         return [f"PDF artifact cannot be parsed ({exc}): {path}"]
 
     return []
