@@ -54,6 +54,19 @@ def sample_xliff(tmp_path: Path) -> Path:
     return xliff_file
 
 
+def _materialise_odt(output: Path) -> None:
+    """Write the real ODT package a mocked xliff2odf run would leave behind.
+
+    A bare ``touch()`` only fakes existence; the converter validates the
+    artifact's structure before reporting success, so the mocked backend
+    must produce the mimetype-first ODF zip a real run writes (shared
+    conftest helper).
+    """
+    from conftest import write_minimal_artifact
+
+    write_minimal_artifact(output, "odt")
+
+
 class TestXLIFF2ODFConverter:
     def test_supported_format(self):
         converter = XLIFF2ODFConverter()
@@ -102,8 +115,8 @@ class TestXLIFF2ODFConverter:
             stderr="",
         )
 
-        # Create output file to simulate xliff2odf behavior
-        output.touch()
+        # Simulate the real xliff2odf artifact (structure-valid ODT)
+        _materialise_odt(output)
 
         converter = XLIFF2ODFConverter()
         result = converter.convert(sample_skeleton_odt, sample_xliff, output)
@@ -157,7 +170,8 @@ class TestXLIFF2ODFConverter:
             stdout="Conversion completed",
             stderr="",
         )
-        output.touch()
+        # Simulate the real xliff2odf artifact (structure-valid ODT)
+        _materialise_odt(output)
 
         converter = XLIFF2ODFConverter()
         result = converter.convert(skeleton, xliff, output)
@@ -220,7 +234,8 @@ class TestXLIFF2ODFConverter:
             stdout="Conversion completed",
             stderr="",
         )
-        output.touch()
+        # Simulate the real xliff2odf artifact (structure-valid ODT)
+        _materialise_odt(output)
 
         converter = XLIFF2ODFConverter()
         result = converter.convert(
@@ -243,7 +258,8 @@ class TestXLIFF2ODFConverter:
             stdout="Conversion completed",
             stderr="",
         )
-        output.touch()
+        # Simulate the real xliff2odf artifact (structure-valid ODT)
+        _materialise_odt(output)
 
         converter = XLIFF2ODFConverter()
         result = converter.convert(
@@ -272,7 +288,25 @@ class TestXLIFF2ODFConverter:
         result = converter.convert(sample_skeleton_odt, sample_xliff, output)
 
         assert result.success is False
-        assert "output file was not created" in result.errors[0].message
+        assert "Artifact does not exist" in result.errors[0].message
+
+    @patch("subprocess.run")
+    def test_convert_output_empty_file(self, mock_run, sample_skeleton_odt: Path, sample_xliff: Path, tmp_path: Path):
+        output = tmp_path / "output.odt"
+
+        mock_run.return_value = MagicMock(
+            returncode=0,
+            stdout="Conversion completed",
+            stderr="",
+        )
+        # rc=0 but the backend left a 0-byte .odt behind
+        output.touch()
+
+        converter = XLIFF2ODFConverter()
+        result = converter.convert(sample_skeleton_odt, sample_xliff, output)
+
+        assert result.success is False
+        assert "Artifact is empty (0 bytes)" in result.errors[0].message
 
     @patch("subprocess.run")
     def test_convert_with_multiple_exclude_patterns(self, mock_run, sample_skeleton_odt: Path, sample_xliff: Path, tmp_path: Path):
@@ -283,7 +317,8 @@ class TestXLIFF2ODFConverter:
             stdout="Conversion completed",
             stderr="",
         )
-        output.touch()
+        # Simulate the real xliff2odf artifact (structure-valid ODT)
+        _materialise_odt(output)
 
         converter = XLIFF2ODFConverter()
         result = converter.convert(
