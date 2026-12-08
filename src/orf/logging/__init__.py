@@ -2,6 +2,10 @@
 
 匹配 OPP/OL 的日志惯例：标准 JSON 字段（timestamp、level、module、
 request_id、event）+ env var ``OMNI_LOG_FORMAT=json`` 切换。
+
+structlog 是惰性导入的：导入本模块、以及 ``get_logger()``（各业务模块在
+导入期调用）都不应把整套日志渲染栈拖进 CLI 的启动路径。第一次真正写
+日志、或显式调用 ``setup_logger()`` 之后才配置 structlog。
 """
 from __future__ import annotations
 
@@ -11,9 +15,10 @@ import sys
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import structlog
+if TYPE_CHECKING:  # mypy 需要这个静态可见的名字；运行时靠 _get_structlog() 惰性导入
+    import structlog  # noqa: F401
 
 LOG_DIR = Path("logs")
 LOG_DIR.mkdir(exist_ok=True, parents=True)
@@ -23,6 +28,18 @@ MAX_BYTES = 10 * 1024 * 1024
 BACKUP_COUNT = 5
 
 _loggers: dict[str, Any] = {}
+
+_structlog: Any = None
+
+
+def _get_structlog():
+    """首次调用时才 import —— CLI 的 ``--help`` 不该付这个钱。"""
+    global _structlog
+    if _structlog is None:
+        import structlog
+
+        _structlog = structlog
+    return _structlog
 
 
 def _uppercase_level(_logger: Any, _method_name: str, event_dict: dict) -> dict:
@@ -44,6 +61,7 @@ def _is_json_mode() -> bool:
 
 def _build_processors() -> list:
     """Pre-processors used by both structlog and the ProcessorFormatter."""
+    structlog = _get_structlog()
     return [
         structlog.contextvars.merge_contextvars,
         structlog.stdlib.ExtraAdder(),
@@ -59,6 +77,7 @@ def _build_processors() -> list:
 
 def _build_final_renderer() -> Any:
     """Return the final renderer (JSON in json mode, ConsoleRenderer otherwise)."""
+    structlog = _get_structlog()
     if _is_json_mode():
         return structlog.processors.JSONRenderer(sort_keys=True)
     return structlog.dev.ConsoleRenderer(colors=False)
@@ -94,41 +113,75 @@ def _get_stdlib_handler_formatter(json_mode: bool) -> logging.Formatter:
             '[%(asctime)s.%(msecs)03d] [%(levelname)s] [%(name)s] %(message)s',
             datefmt='%Y-%m-%d %H:%M:%S',
         )
+    structlog = _get_structlog()
     return structlog.stdlib.ProcessorFormatter(
         foreign_pre_chain=_build_processors(),
         processor=_build_final_renderer(),
     )
 
 
-class _NamedPrintLogger(structlog.PrintLogger):
-    def __init__(self, file=None) -> None:
-        super().__init__(file)
-        self.name = "unnamed"
+def _build_logger_factory(file: Any = None):
+    """Build the named PrintLogger factory (requires structlog)."""
+    structlog = _get_structlog()
+
+    # structlog 的 stub 里没有暴露 PrintLogger，但运行时确实有 —— 基类必须是运行时值，
+    # 所以这里显式忽略 name-defined；功能由 tests/test_lazy_logging.py 覆盖。
+    class _NamedPrintLogger(structlog.PrintLogger):  # type: ignore[name-defined]
+        def __init__(self, file=None) -> None:
+            super().__init__(file)
+            self.name = "unnamed"
+
+    class _NamedPrintLoggerFactory:
+        """Print logger factory that stores the logger name so ``add_logger_name`` works."""
+
+        def __init__(self, file=None) -> None:
+            self.file = file
+
+        def __call__(self, *args: Any) -> _NamedPrintLogger:
+            logger = _NamedPrintLogger(self.file)
+            if args:
+                first = args[0]
+                if isinstance(first, str):
+                    logger.name = first
+                else:
+                    logger.name = getattr(first, "name", "unnamed")
+            return logger
+
+    return _NamedPrintLoggerFactory(file=file)
 
 
-class _NamedPrintLoggerFactory:
-    """Print logger factory that stores the logger name so ``add_logger_name`` works."""
+class _LazyFormatter(logging.Formatter):
+    """Defer structlog-backed formatter construction until the first record.
 
-    def __init__(self, file=None) -> None:
-        self.file = file
+    ``get_logger()`` runs at import time in dozens of modules; building the
+    structlog processors there is what made ``import orf.cli`` expensive.
+    The first record that actually needs formatting pays the cost instead.
+    """
 
-    def __call__(self, *args: Any) -> _NamedPrintLogger:
-        logger = _NamedPrintLogger(self.file)
-        if args:
-            first = args[0]
-            if isinstance(first, str):
-                logger.name = first
+    def __init__(self, json_mode: bool, level: int, *, console: bool = False) -> None:
+        super().__init__()
+        self._json_mode = json_mode
+        self._level = level
+        self._console = console
+        self._inner: logging.Formatter | None = None
+
+    def format(self, record: logging.LogRecord) -> str:
+        if self._inner is None:
+            _ensure_structlog_configured(self._level, file=sys.stderr)
+            if self._console and not self._json_mode:
+                self._inner = logging.Formatter('[%(levelname)s] %(message)s')
             else:
-                logger.name = getattr(first, "name", "unnamed")
-        return logger
+                self._inner = _get_stdlib_handler_formatter(self._json_mode)
+        return self._inner.format(record)
 
 
 def _ensure_structlog_configured(level: int, file: Any = None) -> None:
+    structlog = _get_structlog()
     structlog.configure(
         processors=_build_processors() + [_build_final_renderer()],
         wrapper_class=structlog.make_filtering_bound_logger(level),
         context_class=dict,
-        logger_factory=_NamedPrintLoggerFactory(file=file),
+        logger_factory=_build_logger_factory(file=file),
         cache_logger_on_first_use=True,
     )
 
@@ -142,18 +195,15 @@ def setup_logger(name: str = "orf", level: str = "INFO") -> logging.Logger:
     json_mode = _is_json_mode()
     numeric_level = getattr(logging, level, logging.INFO)
 
-    _ensure_structlog_configured(numeric_level, file=sys.stderr)
-
     logger = logging.getLogger(name)
     logger.setLevel(numeric_level)
 
     if not logger.handlers:
         console_handler = logging.StreamHandler(sys.stderr)
         console_handler.setLevel(numeric_level)
-        if json_mode:
-            console_handler.setFormatter(_get_stdlib_handler_formatter(json_mode=True))
-        else:
-            console_handler.setFormatter(logging.Formatter('[%(levelname)s] %(message)s'))
+        console_handler.setFormatter(
+            _LazyFormatter(json_mode, numeric_level, console=True)
+        )
         logger.addHandler(console_handler)
 
         log_file = LOG_DIR / LOG_FILE_PATTERN.format(date=datetime.now().strftime("%Y%m%d"))
@@ -164,7 +214,7 @@ def setup_logger(name: str = "orf", level: str = "INFO") -> logging.Logger:
             encoding="utf-8",
         )
         file_handler.setLevel(logging.DEBUG)
-        file_handler.setFormatter(_get_stdlib_handler_formatter(json_mode=json_mode))
+        file_handler.setFormatter(_LazyFormatter(json_mode, numeric_level))
         logger.addHandler(file_handler)
 
     _loggers[name] = logger
@@ -185,7 +235,7 @@ def get_audit_logger(name: str = "orf.audit") -> logging.Logger:
             audit_file, maxBytes=MAX_BYTES, backupCount=BACKUP_COUNT, encoding="utf-8",
         )
         handler.setLevel(logging.INFO)
-        handler.setFormatter(_get_stdlib_handler_formatter(json_mode=_is_json_mode()))
+        handler.setFormatter(_LazyFormatter(_is_json_mode(), logging.INFO))
         logger.addHandler(handler)
         _loggers[name] = logger
     return logger
@@ -214,9 +264,9 @@ def get_logger(name: str = "orf") -> logging.Logger:
 
 def bind_request_id(request_id: str) -> None:
     """Bind a request_id to the current context (auto-emitted in JSON output)."""
-    structlog.contextvars.bind_contextvars(request_id=request_id)
+    _get_structlog().contextvars.bind_contextvars(request_id=request_id)
 
 
 def clear_request_id() -> None:
     """Clear the bound request_id from the current context."""
-    structlog.contextvars.unbind_contextvars("request_id")
+    _get_structlog().contextvars.unbind_contextvars("request_id")
