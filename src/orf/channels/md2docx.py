@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from orf.converters.artifact_validator import validate_artifact
-from orf.converters.base import BaseConverter, ConversionResult
+from orf.converters.base import BaseConverter, ConversionResult, ErrorDetail
 from orf.converters.chunked_md_converter import ChunkedMDConverter
 from orf.converters.atomic import atomic_write_bytes, atomic_write_text
 from orf.parsers.manifest import Manifest
@@ -27,6 +27,16 @@ from orf.converters.options import ConverterOptions
 logger = get_logger("channel.md2docx")
 
 _CONVERSION_TIMEOUT = int(os.environ.get("ORF_CONVERSION_TIMEOUT", "300"))
+
+
+class OutputDirectoryNotWritableError(Exception):
+    """The output/images directory cannot be created or written to."""
+
+    def __init__(self, path: Path, reason: str) -> None:
+        self.path = path
+        self.reason = reason
+        super().__init__(f"Output directory is not writable: {path} ({reason})")
+
 
 # Fixed ZIP member timestamp for reproducible sidecar archives: identical
 # bytes must pack to identical archives regardless of on-disk mtimes.
@@ -111,10 +121,21 @@ class MD2DOCXConverter(BaseConverter):
                 if opts.images_dir
                 else output_path.parent / "images"
             )
-            md_path, _ = self._extract_images_separately(
-                input_path, output_path, images_dir,
-                images_json_data=opts.images_data,
-            )
+            try:
+                md_path, _ = self._extract_images_separately(
+                    input_path, output_path, images_dir,
+                    images_json_data=opts.images_data,
+                )
+            except OutputDirectoryNotWritableError as exc:
+                logger.error("%s", exc)
+                return ConversionResult(
+                    output_path=output_path,
+                    success=False,
+                    errors=[ErrorDetail(
+                        code="OUTPUT_NOT_WRITABLE",
+                        message=str(exc),
+                    )],
+                )
             logger.info(
                 "Separated images to %s, stripped MD at %s",
                 images_dir, md_path,
@@ -169,7 +190,10 @@ class MD2DOCXConverter(BaseConverter):
         cmd[3] = str(output_path.resolve())
 
         try:
-            logger.info(f"Running: {' '.join(cmd)}")
+            # DEBUG, not INFO: the command line contains the staged temp
+            # sibling, which must not appear on the default stderr surface
+            # of a failed run (§R6).
+            logger.debug(f"Running: {' '.join(cmd)}")
             result = subprocess.run(
                 cmd,
                 capture_output=True,
@@ -415,7 +439,15 @@ class MD2DOCXConverter(BaseConverter):
             the input MD with all ``![...]()`` references removed.
         """
         output_dir = output_path.parent
-        images_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            images_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:  # expected: read-only or non-directory target
+            logger.error(
+                "Cannot create output images directory %s: %s", images_dir, exc
+            )
+            raise OutputDirectoryNotWritableError(
+                images_dir, exc.strerror or exc.__class__.__name__
+            ) from exc
         content = input_path.read_text(encoding="utf-8", errors="ignore")
 
         # Build image set from OPP images_json_data (primary).
