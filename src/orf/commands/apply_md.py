@@ -102,7 +102,10 @@ def _json_failure_boundary(fn: Any) -> Any:
         except click.ClickException as exc:
             if not kwargs.get("output_json"):
                 raise
-            _emit_json_error("CONVERSION_ERROR", exc.format_message())
+            # §R6: 人类可读错误也打到 stderr（validation 场景期望 stderr 有消息）
+            msg = exc.format_message()
+            click.echo(msg, err=True)
+            _emit_json_error("CONVERSION_ERROR", msg)
             raise SystemExit(exc.exit_code)
         except Exception as exc:  # expected: CLI last-resort boundary (#138)
             logger.error("Unhandled error in apply-md: %s", exc)
