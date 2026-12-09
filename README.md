@@ -123,6 +123,27 @@ pip install -e ".[mcp]"         # MCP Server (AI Agent integration)
 
 ## Quick Start
 
+### MD frontmatter
+
+An MD file can start with a YAML frontmatter block. ORF reads it for language
+and provenance metadata:
+
+```yaml
+---
+source_lang: en                        # required
+target_lang: zh                        # required
+original_file: manual.docx             # optional
+processor: "OL"                        # optional
+version: "0.2.6"                       # optional
+translated_at: 2026-06-04T20:00:00Z     # optional
+request_id: req-123                    # optional
+---
+```
+
+`source_lang` and `target_lang` are the only required fields. A missing
+frontmatter block, or a missing required field, is reported as a **WARNING**
+(not an error) and the conversion still runs.
+
 ### CLI Usage
 
 ```bash
@@ -141,6 +162,25 @@ orf apply-xliff original.docx --xliff translated.xlf --output result.docx --imag
 # Batch conversion — JSON output
 orf convert-batch ./translated --target-format docx --pattern "*.md" --json
 ```
+
+### Output files and image sidecars
+
+`--output` is a **file path**, not a directory. For MD → DOCX with image
+separation enabled (the default), ORF writes the sidecars next to that file,
+i.e. in the directory containing `--output`:
+
+| File | Contents |
+|------|----------|
+| `result.docx` | the converted document |
+| `images/` | extracted images (`OLIMG_*`) |
+| `images.zip` | the same images packed into one archive |
+| `images.json` | image manifest (filename, MIME type, paragraph index, size, hash) |
+| `<input-stem>.stripped.md` | the MD with image references removed, used as the pandoc input |
+
+When the input contains no images, ORF writes no empty image sidecars
+(`images/`, `images.zip`, `images.json`); a `<input-stem>.stripped.md` is only
+produced when there was an image reference to strip. Use
+`--no-separate-images` to embed images in the DOCX instead.
 
 ### MCP Server (AI Agent Integration)
 

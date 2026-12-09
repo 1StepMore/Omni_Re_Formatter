@@ -129,7 +129,10 @@ def _finalize_error_message(output_path: Path, exc: OSError) -> str:
     )
 
 
-@click.command("apply-md")
+@click.command(
+    "apply-md",
+    help="Convert one translated MD file into the target format.",
+)
 @click.argument("input_md", type=click.Path(exists=True))
 @click.option(
     "--target-format",

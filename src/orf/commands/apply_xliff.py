@@ -75,7 +75,13 @@ def _cross_format_error(source: str, requested: str) -> str:
     )
 
 
-@click.command("apply-xliff")
+@click.command(
+    "apply-xliff",
+    help=(
+        "Backfill a translated XLIFF into the original document, "
+        "keeping its format (requires the OPP skeleton)."
+    ),
+)
 @click.argument("input_file", type=click.Path(exists=True))
 @click.option("--xliff", "-x", required=True, help="Translated XLIFF file")
 @click.option(

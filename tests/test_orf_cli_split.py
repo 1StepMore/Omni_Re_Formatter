@@ -48,6 +48,17 @@ class TestOrfCliSplit:
         assert "convert-batch" in result.output
         assert "info" in result.output
 
+    def test_help_describes_conversion_commands(self, runner):
+        """Every conversion command has a non-empty description (ORF#144)."""
+        import re
+
+        result = runner.invoke(main, ["--help"])
+        assert result.exit_code == 0
+        for command in ("apply-md", "apply-xliff", "convert-batch"):
+            assert re.search(
+                rf"^\s+{re.escape(command)}\s+\S", result.output, re.MULTILINE
+            ), f"{command} has no description in:\n{result.output}"
+
     def test_apply_md_help(self, runner):
         """`orf apply-md --help` shows apply-md options."""
         result = runner.invoke(main, ["apply-md", "--help"])
