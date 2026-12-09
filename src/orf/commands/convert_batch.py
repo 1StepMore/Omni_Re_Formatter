@@ -76,7 +76,10 @@ def _convert_single(
         return False, str(e)
 
 
-@click.command("convert-batch")
+@click.command(
+    "convert-batch",
+    help="Convert a whole directory of MD files into an output directory.",
+)
 @click.argument("input_dir", type=click.Path(exists=True))
 @click.option(
     "--target-format",

@@ -143,9 +143,9 @@ class TestMDSeparateImages:
         assert (tmp_path / "images").exists() is False
 
     def test_separate_images_handles_missing_file_ref_gracefully(self, tmp_path: Path):
-        """A non-existent file-path image ref is skipped with a warning (no crash)."""
+        """A non-existent file-path image ref is skipped without empty sidecars."""
         md_path = tmp_path / "input.md"
-        md_path.write_text(f"""# Test
+        md_path.write_text("""# Test
 
 ![Missing](nonexistent.png)
 
@@ -163,7 +163,61 @@ End.
             )
 
         assert result.success
+        # 0 images: no empty images/, images.json or images.zip (ORF#146).
+        assert not images_dir.exists()
+        assert not (tmp_path / "images.json").exists()
+        assert not (tmp_path / "images.zip").exists()
+        # The unresolvable reference is still stripped from the pandoc input.
+        assert (tmp_path / "input.stripped.md").exists()
+
+    def test_separate_images_no_images_writes_no_sidecars(self, tmp_path: Path):
+        """A plain MD with 0 images leaves only the converted DOCX behind."""
+        md_path = tmp_path / "input.md"
+        md_path.write_text("# Test\n\nPlain text, no images.\n", encoding="utf-8")
+        output_docx = tmp_path / "output.docx"
+
+        captured_md = None
+
+        def capture_pandoc(cmd, **kwargs):
+            nonlocal captured_md
+            captured_md = cmd[1]
+            return _fake_pandoc_success(output_docx, cmd, **kwargs)
+
+        with patch("subprocess.run", side_effect=capture_pandoc):
+            converter = MD2DOCXConverter()
+            result = converter.convert(
+                input_path=md_path,
+                output_path=output_docx,
+                options=ConverterOptions(separate_images=True),
+            )
+
+        assert result.success
+        # Nothing to separate: pandoc gets the original MD, not a stripped copy.
+        assert Path(captured_md) == md_path.resolve()
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["input.md", "output.docx"]
+
+    def test_separate_images_with_images_keeps_sidecars(self, tmp_path: Path):
+        """With images present the manifest/zip/dir/stripped MD are still written."""
+        md_path = _write_md_with_two_data_uris(tmp_path)
+        images_dir = tmp_path / "images"
+        output_docx = tmp_path / "output.docx"
+
+        with patch("subprocess.run", side_effect=lambda *a, **kw: _fake_pandoc_success(output_docx, *a, **kw)):
+            converter = MD2DOCXConverter()
+            result = converter.convert(
+                input_path=md_path,
+                output_path=output_docx,
+                options=ConverterOptions(
+                    separate_images=True,
+                    images_dir=images_dir,
+                    images_data=[
+                        {"data_base64": PNG_B64, "mime_type": "image/png"},
+                    ],
+                ),
+            )
+
+        assert result.success
         assert images_dir.exists()
-        assert not list(images_dir.glob("image_*.png"))
-        manifest = json.loads((tmp_path / "images.json").read_text())
-        assert manifest["total"] == 0
+        assert (tmp_path / "images.json").exists()
+        assert (tmp_path / "images.zip").exists()
+        assert (tmp_path / "input.stripped.md").exists()

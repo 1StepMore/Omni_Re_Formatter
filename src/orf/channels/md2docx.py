@@ -136,8 +136,8 @@ class MD2DOCXConverter(BaseConverter):
                         message=str(exc),
                     )],
                 )
-            logger.info(
-                "Separated images to %s, stripped MD at %s",
+            logger.debug(
+                "Separate-images pass: images_dir=%s, pandoc input=%s",
                 images_dir, md_path,
             )
         else:
@@ -432,11 +432,13 @@ class MD2DOCXConverter(BaseConverter):
         Uses OPP ``images_json_data`` (from the pipeline's ``images.json``) as the
         primary image source.  Images are written to ``images_dir/``, packed into
         ``images.zip``, and metadata is written to ``images.json`` — all three live
-        alongside the output DOCX.
+        alongside the output DOCX. With 0 images none of those sidecars (nor an
+        empty ``images_dir``) is written.
 
         Returns:
             Tuple of (stripped_md_path, None) where stripped_md_path is a copy of
-            the input MD with all ``![...]()`` references removed.
+            the input MD with all ``![...]()`` references removed. When there was
+            nothing to strip, the input path itself is returned.
         """
         output_dir = output_path.parent
         try:
@@ -516,6 +518,24 @@ class MD2DOCXConverter(BaseConverter):
         for stale in images_dir.glob(_OLIMG_GLOB):
             if stale.name not in keep:
                 stale.unlink(missing_ok=True)
+
+        if not img_entries:
+            # 0 images: an empty images.json / images.zip / images/ carries no
+            # information, so write none of them (ORF#146). Drop the directory
+            # if this run left it empty (rmdir refuses a non-empty one, so
+            # unrelated files are never touched). Only produce a stripped MD
+            # when there actually was an image reference to strip.
+            try:
+                images_dir.rmdir()
+            except OSError:
+                pass
+            stripped_content = OLIMG_PATTERN.sub("", content)
+            stripped_content = IMAGE_REF_PATTERN.sub("", stripped_content).strip()
+            if stripped_content != content.strip():
+                stripped_path = output_dir / f"{input_path.stem}.stripped.md"
+                atomic_write_bytes(stripped_path, stripped_content.encode("utf-8"))
+                return stripped_path, None
+            return input_path, None
 
         # Write manifest images.json alongside output.
         manifest_path = output_dir / "images.json"
