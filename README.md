@@ -182,6 +182,26 @@ When the input contains no images, ORF writes no empty image sidecars
 produced when there was an image reference to strip. Use
 `--no-separate-images` to embed images in the DOCX instead.
 
+**`logs/` is always created in the working directory** (not next to
+`--output`): every run appends `logs/audit_<date>.log`. It is a run log, not a
+deliverable, and there is currently no flag to disable it — delete it or ignore
+it in your packer. An unexpected `logs/` next to your artifacts is expected
+behaviour, not a stray file.
+
+**XLIFF backfill without sidecars.** `orf apply-xliff original.docx -x
+translated.xlf -o out.docx` works on a document that has **no** `images.json`
+(verified: a 2-paragraph docx produced by `apply-md` backfills both targets with
+`rc=0`). `--images-json` is only needed when the translated XLIFF carries image
+placement data.
+
+### What you see when a conversion fails
+
+| Situation | What you get | What to do |
+|:--|:--|:--|
+| Unsupported input format (e.g. `.txt` renamed to `.docx`) | non-zero exit + a one-line error naming the file | convert to a supported format first (`capabilities` lists them) |
+| Missing glyphs / CJK fallback | document converts, text renders as boxes in the viewer | install the fonts on the machine that renders, or embed fonts in the DOCX |
+| Unwritable output path | non-zero exit + the OS error for that path | pick a writable `--output`, keep it a file path (not a directory) |
+
 ### MCP Server (AI Agent Integration)
 
 ```bash
