@@ -681,7 +681,32 @@ def apply_md(
         else:
             raise click.ClickException(
                 f"Conversion failed: {errors_str}\n"
-                f"Hint: 1) Check Pandoc is installed (pip install pandoc)\n"
-                f"       2) Verify input file is valid\n"
-                f"       3) Try --verbose for detailed logs"
+                f"{_hints_for_errors(result.errors)}"
             )
+
+
+def _hints_for_errors(errors) -> str:
+    """Pick the hint list that matches the failure, not a fixed input hint.
+
+    An unwritable output path used to end with "Verify input file is valid",
+    which sends the reader to the wrong place (measured: `-o /proc/x.docx`
+    reported OUTPUT_NOT_WRITABLE and then that hint).
+    """
+    codes = {str(getattr(err, "code", "")) for err in errors or []}
+    if "OUTPUT_NOT_WRITABLE" in codes:
+        return (
+            "Hint: 1) The output path is not writable — pick a writable --output "
+            "(a file path, not a directory)\n"
+            "       2) Check free disk space\n"
+            "       3) Try --verbose for detailed logs"
+        )
+    if codes and codes <= {"PANDOC_NOT_FOUND", "PANDOC_ERROR"}:
+        return (
+            "Hint: 1) Check Pandoc is installed (pip install pandoc)\n"
+            "       2) Try --verbose for detailed logs"
+        )
+    return (
+        "Hint: 1) Check Pandoc is installed (pip install pandoc)\n"
+        "       2) Verify input file is valid\n"
+        "       3) Try --verbose for detailed logs"
+    )
