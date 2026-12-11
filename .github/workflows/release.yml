@@ -59,10 +59,26 @@ jobs:
           name: dist
           path: dist/
 
-      - name: Install package
-        run: pip install dist/omni_re_formatter-*.whl
+      # The wheel is verified in its own venv instead of being installed over
+      # the editable checkout: several tests read the module's *source* file
+      # (`open(mod.__file__)` in tests/test_phase4_orf_reliability.py), which
+      # only resolves when the package is imported from the source tree.
+      # Installing the wheel into site-packages shadowed it and produced
+      # FileNotFoundError for every orf.channels.* module.
+      - name: Verify the built wheel installs and reports its version
+        run: |
+          python -m venv /tmp/wheelcheck
+          /tmp/wheelcheck/bin/pip install --upgrade pip >/dev/null
+          /tmp/wheelcheck/bin/pip install dist/omni_re_formatter-*.whl
+          /tmp/wheelcheck/bin/python - <<'PY'
+          import importlib.metadata as m, pathlib, tomllib
+          want = tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+          got = m.version("omni-re-formatter")
+          print(f"wheel installs; version={got} (pyproject={want})")
+          assert got == want, (got, want)
+          PY
 
-      - name: Run tests
+      - name: Run tests (source tree; some tests read module source files)
         run: pytest tests/ -v --ignore=tests/test_orf_mcp_server.py --ignore=tests/test_e2e_omni_pipeline.py
 
   publish:
