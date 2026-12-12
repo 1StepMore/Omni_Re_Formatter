@@ -81,6 +81,8 @@ markers = [
     "unit: Unit tests",
     "integration: Integration tests",
     "e2e: End-to-end tests",
+    "benchmark: Throughput/performance benchmarks (run with -m benchmark)",
+    "requires_orf: Requires the ORF package/CLI on PYTHONPATH",
 ]
 
 [tool.ruff]
