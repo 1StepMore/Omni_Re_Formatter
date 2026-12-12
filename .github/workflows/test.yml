@@ -171,18 +171,18 @@ jobs:
             sudo apt-get install -y libgdk-pixbuf-2.0-0 || \
               sudo apt-get install -y libgdk-pixbuf2.0-0
 
-      - name: Clone 3 sub-repos into the suite (workspace members for uv sync)
+      - name: Create the suite venv
         working-directory: suite
-        # 本仓钉到 PR head 的 SHA（其余两仓仍用 main）：否则这个 job 验证的是
-        # main 上的 pyproject + 套件 lock，只改本仓 pyproject 的 PR 会「假绿」、
-        # 合并后 main 才变红，且 revert PR 永远绿不了（死锁）。见 suite#461。
-        env:
-          OMNI_ORF_REF: ${{ github.event.pull_request.head.sha || 'main' }}
-        run: bash scripts/clone_subrepos.sh
+        run: uv venv .venv
 
-      - name: uv sync (root workspace)
+      - name: Install the suite from its pinned releases (consumer mode)
         working-directory: suite
-        run: uv sync --locked
+        # 套件自 e2e#509 起是**纯消费者**：三个成员按 pyproject 的三行精确 pin 从 PyPI 装，
+        # 不再把源码树 clone 进 workspace。`scripts/clone_subrepos.sh` 因此成了 no-op，
+        # 下面若继续 `uv pip install -e ./Omni_Pre_Processor` 就会
+        # 「Distribution not found at: suite/Omni_Pre_Processor」直接红（本 job 2026-12-12 实测）。
+        # 安装入口统一走套件的 ci_install_suite.sh（各 workflow 共用一份、按 uv.lock 约束解析）。
+        run: bash scripts/ci_install_suite.sh
 
       - name: Create .venv_ol symlink for legacy paths
         working-directory: suite
@@ -192,16 +192,12 @@ jobs:
         working-directory: suite
         run: cd .venv/bin && [ ! -e python ] && [ -e python3 ] && ln -s python3 python; cd -
 
-      - name: Install this repo's ORF over the cloned upstream (validate THIS HEAD)
+      - name: Install this repo's ORF over the pinned release (validate THIS HEAD)
         working-directory: suite
         run: |
-          rm -rf Omni_Re_Formatter
-          cp -r ../orf-src Omni_Re_Formatter
-          # The scenario library's fixture/assert steps need OPP's dep surface
-          # (python-docx, python-pptx, openpyxl, pandas) + the `opp` CLI
-          # (skeleton.zip builders), and ORF's weasyprint extra covers the
-          # PDF scenarios. `uv sync --locked` installs neither.
-          uv pip install --python .venv/bin/python -e ./Omni_Re_Formatter -e ./Omni_Pre_Processor weasyprint
+          # 只有本仓用源码（PR head），另外两个成员保持 pin 的发布版。
+          # weasyprint 覆盖 pdf 场景；OPP 的 docx/pptx/xlsx 依赖面已随其 pin 版本一起装进来。
+          uv pip install --python .venv/bin/python -e ../orf-src weasyprint
 
       - name: Run ORF validation scenarios (tier 1, hermetic)
         working-directory: suite
