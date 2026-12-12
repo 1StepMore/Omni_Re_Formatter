@@ -356,7 +356,7 @@ src/orf/
 └── error_handlers/   # Error handling and recovery strategies
 ```
 
-## Project Status (v0.4.17)
+## Project Status (v0.5.0)
 
 - **Agent-Oriented Architecture**: MCP Server + Foreman/Specialist
 - **Precise Image Positioning**: supports position-based image backfill for DOCX/PPTX/HTML/EPUB
