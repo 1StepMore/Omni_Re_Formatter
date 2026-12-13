@@ -265,7 +265,107 @@ def _sanitize_for_json(obj: Any) -> Any:
         return str(type(obj).__name__)
 
 
-@click.group()
+def _json_requested(args: list[str]) -> bool:
+    """True when ``--json`` is an option, not a positional after ``--``."""
+    if "--" in args:
+        return "--json" in args[: args.index("--")]
+    return "--json" in args
+
+
+def _usage_error_hint(exc: click.ClickException) -> str:
+    """Actionable next step for a parameter-layer error.
+
+    The hint is derived from click's own parameter metadata (Choice values,
+    Path(exists=True), ...) so it cannot drift from the parser that rejected
+    the input.
+    """
+    param = getattr(exc, "param", None)
+    param_type = getattr(param, "type", None)
+    if isinstance(param_type, click.Choice):
+        return "合法取值为: " + ", ".join(str(c) for c in param_type.choices)
+    if isinstance(param_type, click.Path) and param_type.exists:
+        return "检查路径是否存在；相对路径以当前目录为基准"
+    if isinstance(exc, click.NoSuchOption):
+        return "运行 orf <command> --help 查看可用选项"
+    if isinstance(exc, click.MissingParameter):
+        return "补上必填参数，或运行 orf <command> --help 查看用法"
+    return "运行 orf <command> --help 查看用法"
+
+
+def _emit_usage_error_json(exc: click.ClickException) -> None:
+    """Write the §R3 failure envelope for a usage error to stdout (ORF#156).
+
+    The original click message is kept on stderr as well: agents parse the
+    stdout envelope, while humans and the existing scenarios read click's
+    wording from stderr.
+    """
+    click.echo(exc.format_message(), err=True)
+    click.echo(
+        _safe_json_dumps(
+            {
+                "success": False,
+                "errors": [
+                    {
+                        "code": "USAGE_ERROR",
+                        "message": exc.format_message(),
+                        "hint": _usage_error_hint(exc),
+                    }
+                ],
+            }
+        )
+    )
+
+
+class _OrfGroup(click.Group):
+    """Keep click's rc=2 for usage errors, but add the JSON envelope under --json.
+
+    Click parses arguments/options before the command body runs, so a missing
+    input path or an invalid Choice value never reaches the commands' own
+    ``--json`` handling: the caller got rc=2 with an empty stdout and could
+    not tell "file missing" from "format typo" from "conflicting options"
+    (ORF#156). Without ``--json`` the invocation is delegated unchanged, so
+    click's default output is untouched.
+    """
+
+    def main(
+        self,
+        args: Any = None,
+        prog_name: Any = None,
+        complete_var: Any = None,
+        standalone_mode: bool = True,
+        windows_expand_args: bool = True,
+        **extra: Any,
+    ) -> Any:
+        if args is None:
+            args = sys.argv[1:]
+        args = list(args)
+        if not standalone_mode or not _json_requested(args):
+            return super().main(
+                args=args,
+                prog_name=prog_name,
+                complete_var=complete_var,
+                standalone_mode=standalone_mode,
+                windows_expand_args=windows_expand_args,
+                **extra,
+            )
+        try:
+            return super().main(
+                args=args,
+                prog_name=prog_name,
+                complete_var=complete_var,
+                standalone_mode=False,
+                windows_expand_args=windows_expand_args,
+                **extra,
+            )
+        except click.ClickException as exc:
+            _emit_usage_error_json(exc)
+            raise SystemExit(exc.exit_code) from None
+        except click.Abort:
+            click.echo("Aborted!", err=True)
+            raise SystemExit(1) from None
+
+
+@click.group(cls=_OrfGroup)
 @click.version_option(package_name="omni-re-formatter", prog_name="orf")
 @click.option("--verbose", "-v", is_flag=True, help="启用详细日志")
 @click.option(

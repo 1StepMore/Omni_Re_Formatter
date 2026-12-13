@@ -36,10 +36,11 @@
 
 ### R3 失败必须非零退出 + 机器可读错误码（H2）
 
-- **条款**：失败路径一律 `exit != 0`；`--json` 模式下 `{"success": false, "errors": [{"code", "message"}]}`，code 稳定可断言（`OUTPUT_MISSING` / `CONVERSION_ERROR` / …）。
+- **条款**：失败路径一律 `exit != 0`；`--json` 模式下 `{"success": false, "errors": [{"code", "message"}]}`，code 稳定可断言（`OUTPUT_MISSING` / `CONVERSION_ERROR` / `USAGE_ERROR` / …）。
+- **rc 语义固定**：`2` = 用法/参数错（click 的既有退出码；`--json` 下仍给 JSON 信封，不许改成 1），`1` = 运行错。
 - **为什么**：agent 靠退出码和 code 判定，不解析人话（#122 的根因是 exit 0 掩盖失败）。
-- **代码**：`src/orf/commands/apply_md.py`、`src/orf/commands/apply_xliff.py`（`click.ClickException` 与 `SystemExit(1)` 两条路径）。
-- **测试**：`tests/test_apply_md_false_success.py::TestApplyMdNoArtifact`、`tests/test_apply_md_false_success.py::test_json_mode_keeps_converter_error_code`。
+- **代码**：`src/orf/cli.py`（`_OrfGroup.main` 参数层：`USAGE_ERROR`）、`src/orf/commands/apply_md.py`、`src/orf/commands/apply_xliff.py`（`click.ClickException` 与 `SystemExit(1)` 两条路径）。
+- **测试**：`tests/test_apply_md_false_success.py::TestApplyMdNoArtifact`、`tests/test_apply_md_false_success.py::test_json_mode_keeps_converter_error_code`、`tests/test_error_handler.py::test_json_usage_error_missing_input`、`tests/test_error_handler.py::test_json_usage_error_bad_choice`。
 
 ### R4 原子发布，不留半截（H3）
 
