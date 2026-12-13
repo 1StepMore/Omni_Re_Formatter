@@ -9,7 +9,7 @@
 |---|---:|
 | AGENTS.md | 199 |
 | README.md | 464 |
-| docs/API.md | 423 |
+| docs/API.md | 468 |
 | docs/ARCHITECTURE.md | 500 |
 | docs/TROUBLESHOOTING.md | 512 |
 | docs/TUTORIAL.md | 387 |
