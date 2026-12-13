@@ -20,10 +20,12 @@ For internals, see [ARCHITECTURE.md](ARCHITECTURE.md).
 ## 1. CLI Reference
 
 The `orf` command is a Click group. Every subcommand accepts the global `--verbose / -v`
-flag and a global `--version` flag (added in v0.4.3 packaging fix; `src/orf/cli.py:198`).
+flag and a global `--version` flag (added in v0.4.3 packaging fix; `src/orf/cli.py`).
+`orf version` is the equivalent subcommand (ORF#141), so scripts can use either form.
 
 ```bash
-orf --version          # omni-re-formatter, version 0.4.17
+orf --version          # orf, version 0.5.0
+orf version            # same output as a subcommand
 orf --help             # list subcommands
 orf <subcommand> --help
 ```
@@ -194,7 +196,50 @@ $ orf info document.docx --json
 }
 ```
 
-### 1.6 Exit codes
+### 1.6 `orf doctor` — Read-only environment self-check
+
+Answers "can ORF run on this machine, and what is missing?" without writing
+config, touching user files, or using the network. Each check prints
+`[PASS]`/`[WARN]`/`[FAIL]`; every WARN/FAIL carries one copy-pasteable
+remedy. Checks are two-level: **required** (ORF cannot work without it) and
+**optional** (a missing optional check degrades one feature but never
+changes the exit code). Exit code is `0` when every required check passes
+and `1` otherwise. Implementation: `src/orf/commands/doctor.py`.
+
+```
+orf doctor [--json]
+```
+
+| Check id | Severity | What it verifies |
+|----------|----------|------------------|
+| `python` | required | interpreter is Python >= 3.13 |
+| `pandoc` | required | pandoc on PATH (or the pypandoc wheel binary) responds to `--version` |
+| `pdf-engine` | optional | at least one of `weasyprint`, `pdflatex`, `xelatex` (otherwise md→pdf / xliff→pdf is skipped) |
+| `cjk-font` | optional | at least one CJK font is visible (fc-list, or a font-directory scan; otherwise Chinese text in PDF/EPUB may be tofu) |
+| `temp-dir` | required | `tempfile.gettempdir()` is writable |
+| `apply-md` | required | `orf apply-md --help` renders (subcommand registration is intact) |
+
+`--json` emits the machine contract `orf-doctor/v1` (field names aligned with
+the suite's `suite:scripts/agent/agent_ready.py` schema):
+
+```json
+{
+  "schema": "orf-doctor/v1",
+  "ok": true,
+  "degraded": ["pdf-engine"],
+  "checks": [
+    {"id": "pandoc", "severity": "required", "status": "ok", "code": "ok", "detail": "pandoc 3.11 (/usr/bin/pandoc)", "remedy": ""},
+    {"id": "pdf-engine", "severity": "optional", "status": "warn", "code": "degraded:no-pdf-engine", "detail": "no PDF engine found (weasyprint, pdflatex, xelatex) — md→pdf / xliff→pdf will be skipped", "remedy": "install one: `pip install \"omni-re-formatter[weasyprint]\"` or a TeX engine (`sudo apt install texlive-xetex`)"}
+  ]
+}
+```
+
+`severity` is `required` or `optional`; `status` is `ok`, `warn` or `fail`;
+`code` is `ok`, `blocked:<reason>` or `degraded:<reason>`. `ok` is true when
+every **required** check passes; `degraded` lists the optional check ids
+that are missing.
+
+### 1.7 Exit codes
 
 | Code | Meaning |
 |------|---------|
