@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 from click.testing import CliRunner
@@ -164,3 +165,11 @@ def test_version_subcommand_matches_version_option(runner: CliRunner) -> None:
     assert subcommand.exit_code == 0, subcommand.output
     assert option.exit_code == 0, option.output
     assert subcommand.output.strip() == option.output.strip()
+
+
+def test_version_subcommand_is_listed_in_help(runner: CliRunner) -> None:
+    """#141 is about discoverability: `orf --help` must list the subcommand."""
+    result = runner.invoke(main, ["--help"])
+    assert result.exit_code == 0, result.output
+    commands = result.output.split("Commands:", 1)[-1]
+    assert re.search(r"^\s+version\s", commands, re.MULTILINE), result.output
