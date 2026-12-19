@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.5.1 (2026-12-19)
+
+### ✨ 新增 / Added
+
+- `orf doctor` + `orf doctor --json`（required/optional 分级检查，收口 #141 版本命令不一致，#155）
+- `KNOWN_ISSUES.md`（52 格设计边界矩阵与复发判据，#152）
+
+### 🛠️ 修复 / Fixed
+
+- `--json` 参数错误给 JSON 信封，同时保留 stderr 原文（#156 / #157）
+
+### 🧪 测试 / CI
+
+- MCP 工具失败隔离的传输层回归测试（#101 / #160）
+- `version` 子命令在 `--help` 中的可发现性回归（#141 / #158）
+- CI 改为按 pinned release 安装套件（#153）；release 先在源树跑测试、再在独立 venv 验 wheel（#149 / #150）
+- README 格式计数与回填吞吐测试从套件移植（#151）
+
 ## Unreleased
 
 ### 🛠️ 修复 / Fixed
