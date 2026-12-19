@@ -100,11 +100,13 @@ jobs:
         with:
           repository: testpypi
           skip-existing: true
+          attestations: false
 
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           repository: pypi
+          attestations: false
 
   release:
     runs-on: ubuntu-latest
