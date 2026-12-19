@@ -52,3 +52,6 @@ gitleaks-report.json
 
 # branch-cleanup scratch (git bundle + manifests, never source)
 .backup-bundles/
+
+# coding-agent lock (transient, never commit)
+.coding-agent.lock
