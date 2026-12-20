@@ -73,6 +73,18 @@ def _cache_enabled() -> bool:
     return not _FAKE_PANDOC_ACTIVE
 
 
+def _pandoc_mode_token() -> str:
+    """Cache-key discriminator for the pandoc backend (issue #165).
+
+    Entries written by the fake-pandoc stub (before #429 stopped new writes)
+    are still on disk. Without this token a real run computes exactly the same
+    content key and copies a 125-byte empty PDF skeleton instead of converting.
+    The token is a fixed string per mode -- never a path, mtime or version that
+    could drift between runs.
+    """
+    return "pandoc-mode=fake" if _FAKE_PANDOC_ACTIVE else "pandoc-mode=real"
+
+
 def _hash_file(path: Path) -> str:
     """SHA-256 hex digest of a file, read in 8192-byte chunks (avoids loading the entire file into memory).
 
@@ -93,16 +105,17 @@ def _cache_key_apply_md(
     template: Optional[str],
     images_json: Optional[str],
 ) -> str:
-    """sha256(input_bytes + target_format + manifest_bytes + template_bytes + images_json_bytes).
+    """sha256(input_bytes + target_format + pandoc_mode + manifest_bytes + template_bytes + images_json_bytes).
 
     Each "config" element that can change the conversion output is hashed
-    in. Any change to input, target_format, manifest content, template
-    content, or images.json content yields a different cache key and
-    forces a fresh conversion.
+    in. Any change to input, target_format, pandoc backend (real vs fake,
+    issue #165), manifest content, template content, or images.json content
+    yields a different cache key and forces a fresh conversion.
     """
     h = hashlib.sha256()
     h.update(_hash_file(input_path).encode("utf-8"))
     h.update(target_format.encode("utf-8"))
+    h.update(_pandoc_mode_token().encode("utf-8"))
     if manifest_path is not None and manifest_path.exists():
         h.update(_hash_file(manifest_path).encode("utf-8"))
     if template:

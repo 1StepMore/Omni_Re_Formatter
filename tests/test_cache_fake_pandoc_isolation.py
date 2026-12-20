@@ -9,12 +9,13 @@ behavior (cache read skip, cache write skip) plus the real-mode baseline
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import pytest
 
 import orf.cli as orf_cli
-from orf.cli import _check_cache, _write_cache
+from orf.cli import _cache_key_apply_md, _check_cache, _write_cache
 
 FAKE_KEY = "deadbeef" * 8  # 64-char sha256-shaped cache key
 
@@ -84,6 +85,48 @@ def test_real_mode_still_caches(
     output_path2 = tmp_path / "out2.docx"
     assert _check_cache(FAKE_KEY, output_path2, ".docx") is True
     assert output_path2.read_bytes() == b"real converted content"
+
+
+def test_cache_key_differs_between_fake_and_real_pandoc(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #165: same input+config, different pandoc backend => different key."""
+    input_md = tmp_path / "input.md"
+    input_md.write_text("# Hello\n\nWorld.\n", encoding="utf-8")
+
+    monkeypatch.setattr(orf_cli, "_FAKE_PANDOC_ACTIVE", True)
+    fake_key = _cache_key_apply_md(input_md, "pdf", None, None, None)
+    monkeypatch.setattr(orf_cli, "_FAKE_PANDOC_ACTIVE", False)
+    real_key = _cache_key_apply_md(input_md, "pdf", None, None, None)
+
+    assert fake_key != real_key
+
+
+def _legacy_key(input_path: Path, target_format: str) -> str:
+    """Recompute the pre-#165 key (no pandoc-mode token) to seed a stale entry."""
+    h = hashlib.sha256()
+    h.update(orf_cli._hash_file(input_path).encode("utf-8"))
+    h.update(target_format.encode("utf-8"))
+    return h.hexdigest()
+
+
+def test_real_mode_ignores_legacy_fake_pdf_cache_entry(
+    cache_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #165: a 125-byte fake PDF entry under the old key is never served."""
+    monkeypatch.setattr(orf_cli, "_FAKE_PANDOC_ACTIVE", False)
+    input_md = tmp_path / "input.md"
+    input_md.write_text("# Hello\n\nWorld.\n", encoding="utf-8")
+
+    # Simulate the empty PDF skeleton the fake-pandoc stub left on disk.
+    legacy = cache_dir / "orf" / f"{_legacy_key(input_md, 'pdf')}.pdf"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_bytes(b"%PDF-1.4\n%%EOF\n")
+
+    real_key = _cache_key_apply_md(input_md, "pdf", None, None, None)
+    output_path = tmp_path / "result.pdf"
+    assert _check_cache(real_key, output_path, ".pdf") is False
+    assert not output_path.exists()
 
 
 def test_cache_write_is_atomic(cache_dir: Path, tmp_path: Path) -> None:
