@@ -10,7 +10,7 @@ ORF is the final step in the Omni document localization ecosystem, responsible f
 - Leverages mature tools like Pandoc, md2pptx, and translate-toolkit
 - Combines with custom glue code (manifest parsing, skeleton backfill, resource path resolution)
 - Reassembles and generates localized complex-format documents
-- **Native AI Agent integration**: exposed as AI Agent Tools via MCP Server, supporting Foreman/Specialist intelligent orchestration
+- **Native AI Agent integration**: exposed as AI Agent Tools via MCP Server
 
 ### Test status
 
@@ -257,42 +257,6 @@ AI Agent (Claude/Cursor)
 - All path inputs are validated via `resolve()` + allowlist policy
 - CLI calls execute in isolated subprocesses
 
-### Foreman + Specialist Agent Orchestration System
-
-ORF has a built-in complete Agent orchestration system that automatically routes to specialized processing units based on document format:
-
-```
-         ┌─────────────────┐
-         │  ForemanAgent    │  ← Job orchestrator
-         │  Assess           │
-         │  complexity       │
-         │  Decompose tasks  │
-         │  Dispatch         │
-         │  Specialist       │
-         └──────┬──────────┘
-                │
-     ┌──────────┼──────────┐
-     ▼          ▼          ▼
-┌────────┐ ┌────────┐ ┌────────┐
-│Format   │ │Data    │ │Markup  │
-│Specialist│ │Specialist│ │Specialist│
-│docx/odt │ │xlsx/csv│ │xml/html│
-│epub/pptx│ │/json   │ │        │
-└────────┘ └────────┘ └────────┘
-                    ┌────────┐
-                    │Email   │
-                    │Specialist│
-                    │eml/msg │
-                    └────────┘
-```
-
-- **ForemanAgent**: receives job requests → evaluates complexity (SIMPLE / MODERATE / COMPLEX) → decomposes into sub-tasks → routes to Specialist → aggregates results
-- **FormatSpecialist**: docx, odt, epub, pptx
-- **DataSpecialist**: xlsx, csv, json
-- **MarkupSpecialist**: xml, html
-- **EmailSpecialist**: eml, msg
-- **Error Recovery**: error-code-based automatic recovery strategies (ABORT / SKIP / RETRY / MANUAL_INTERVENTION / FALLBACK)
-
 ### Audit Trail
 
 All operations are logged to `logs/audit_{date}.log`, each entry containing:
@@ -338,19 +302,11 @@ src/orf/
 ├── resources/        # Image resource management
 ├── skeleton/          # skeleton.zip loading and backfill
 ├── cloud/            # S3, Azure Blob clients
-├── ai/               # Layout analysis and overflow correction
 ├── mcp/              # MCP Server (Agent integration layer)
 │   ├── server.py     # Standard mcp library server, 7 tools
 │   ├── schemas.py    # Pydantic type models
 │   ├── security.py   # PathValidator path security
 │   └── config.py     # MCP configuration
-├── agents/           # Agent orchestration system
-│   ├── foreman.py    # ForemanAgent job orchestrator
-│   └── specialists/  # Format-specific specialist Agents
-│       ├── format_specialist.py    # docx/odt/epub/pptx
-│       ├── data_specialist.py      # xlsx/csv/json
-│       ├── markup_specialist.py    # xml/html
-│       └── email_specialist.py     # eml/msg
 ├── workflow/         # Workflow package
 ├── logging/          # Logging system (includes audit trail)
 └── error_handlers/   # Error handling and recovery strategies
@@ -358,7 +314,6 @@ src/orf/
 
 ## Project Status (v0.5.1)
 
-- **Agent-Oriented Architecture**: MCP Server + Foreman/Specialist
 - **Precise Image Positioning**: supports position-based image backfill for DOCX/PPTX/HTML/EPUB
 - **MCP Tools**: 6 type-safe Agent tools (Pydantic model validation)
 - **Path Security**: PathValidator prevents directory traversal
@@ -367,7 +322,6 @@ src/orf/
 - MD backfill: 16 formats (DOCX, ODT, EPUB, HTML, RTF, PDF, PPTX, ICML, SRT, XLSX, CSV, JSON, XML, IPYNB, EML, MSG)
 - XLIFF backfill: 9 formats (DOCX, PPTX, EPUB, HTML, ODT, PDF, JSON, XLSX, EML)
 - Cloud storage: S3 + Azure Blob integration
-- AI: Layout overflow detection and correction
 - Data formats: XLSX, CSV, JSON
 - Structured markup: XML
 - Jupyter notebooks: IPYNB

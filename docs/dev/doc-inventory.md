@@ -8,9 +8,9 @@
 | Document | Lines |
 |---|---:|
 | AGENTS.md | 199 |
-| README.md | 464 |
+| README.md | 418 |
 | docs/API.md | 468 |
-| docs/ARCHITECTURE.md | 500 |
+| docs/ARCHITECTURE.md | 403 |
 | docs/TROUBLESHOOTING.md | 512 |
 | docs/TUTORIAL.md | 387 |
 | docs/adr/0001-doc-inventory-gate.md | 48 |
@@ -18,7 +18,7 @@
 | docs/adr/TEMPLATE.md | 29 |
 | docs/dev/agent-era-doc-architecture.md | 300 |
 | docs/dev/converters.md | 51 |
-| docs/dev/mcp-security.md | 101 |
+| docs/dev/mcp-security.md | 82 |
 | docs/dev/production-matrix.md | 58 |
 | docs/dev/xliff-backfill.md | 33 |
 | docs/rules/conversion-contract.md | 77 |

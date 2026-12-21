@@ -46,9 +46,9 @@ src/orf/
 ├── parsers/           # manifest.json, frontmatter, XLIFF parser
 ├── skeleton/          # skeleton.zip loader/validator
 ├── mcp/               # MCP server (7 tools) + security + auth + rate limit
-├── agents/            # Foreman + Specialist orchestration (+ workflow/ HITL)
+├── workflow/          # HITL workflow package
 ├── cli.py             # `orf` CLI entry
-└── …                  # detection, resources, cloud, ai, logging, error_handlers
+└── …                  # detection, resources, cloud, logging, error_handlers
 ```
 
 Full annotated tree: `docs/ARCHITECTURE.md`.
@@ -94,7 +94,7 @@ Decision flow + full comparison table:
 - Security-relevant policy changes must keep the suite's path-security
   parity gate green and carry attack tests
   (`tests/test_orf_security_attacks.py`).
-- Foreman/HITL: operations >100MB, cloud uploads and
+- HITL: operations >100MB, cloud uploads and
   `MANUAL_INTERVENTION` recovery require human approval
   ([`docs/dev/mcp-security.md`](docs/dev/mcp-security.md)).
 

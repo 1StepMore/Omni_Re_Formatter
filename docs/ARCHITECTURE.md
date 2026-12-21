@@ -49,7 +49,6 @@ src/orf/
 │   ├── skeleton_loader.py
 │   └── inline_formatting.py
 ├── cloud/                       # S3 / Azure Blob clients
-├── ai/                          # Layout overflow detection & correction
 ├── mcp/                         # Agent-facing MCP server (7 tools)
 │   ├── server.py                # Standard mcp library server (mcp 1.27.2)
 │   ├── schemas.py               # Pydantic models (ImagePlacement, ...)
@@ -57,13 +56,6 @@ src/orf/
 │   ├── auth.py                  # MCP_SHARED_SECRET check
 │   ├── rate_limiter.py          # Token-bucket DoS limiter
 │   └── config.py                # MCPConfig loader
-├── agents/                      # Foreman / Specialist orchestration
-│   ├── foreman.py               # ForemanAgent (job router)
-│   └── specialists/             # 4 specialists
-│       ├── format_specialist.py # docx/odt/epub/pptx
-│       ├── data_specialist.py   # xlsx/csv/json
-│       ├── markup_specialist.py # xml/html
-│       └── email_specialist.py  # eml/msg
 ├── workflow/                    # Workflow package
 ├── logging/                     # Structured JSON logs + audit
 ├── error_handlers/              # Error codes + recovery strategies
@@ -274,96 +266,7 @@ The mechanism is:
 
 ---
 
-## 5. Foreman + Specialist agent system
-
-ORF includes an internal multi-agent orchestration layer
-(`src/orf/agents/`). It is **not** invoked by the CLI/MCP directly — it is
-the substrate on which agent-style batch conversions are built.
-
-```
-                    ┌──────────────────────┐
-                    │     ForemanAgent     │
-                    │                      │
-                    │  1. Receive request  │
-                    │  2. Classify format  │
-                    │  3. Estimate         │
-                    │     complexity       │
-                    │     (SIMPLE /        │
-                    │      MODERATE /      │
-                    │      COMPLEX)        │
-                    │  4. Decompose into   │
-                    │     sub-tasks        │
-                    │  5. Route to a       │
-                    │     specialist       │
-                    │  6. Aggregate result │
-                    └──────────┬───────────┘
-                               │
-        ┌──────────────┬───────┼─────────┬──────────────┐
-        ▼              ▼       ▼         ▼              ▼
-   ┌──────────┐  ┌──────────┐ ┌─────────────┐  ┌──────────┐
-   │ Format   │  │ Data     │ │ Markup      │  │ Email    │
-   │Specialist│  │Specialist│ │ Specialist  │  │Specialist│
-   │          │  │          │ │             │  │          │
-   │ docx     │  │ xlsx     │ │ xml         │  │ eml      │
-   │ odt      │  │ csv      │ │ html        │  │ msg      │
-   │ epub     │  │ json     │ │             │  │          │
-   │ pptx     │  │          │ │             │  │          │
-   └──────────┘  └──────────┘ └─────────────┘  └──────────┘
-```
-
-### 5.1 Specialists
-
-- **FormatSpecialist** (`src/orf/agents/specialists/format_specialist.py`):
-  Office / publishing formats. Heavy use of pandoc and `md2pptx`.
-- **DataSpecialist** (`data_specialist.py`): Tabular / structured data.
-  Uses `openpyxl` for XLSX, custom writers for CSV/JSON.
-- **MarkupSpecialist** (`markup_specialist.py`): XML and HTML. Uses
-  `lxml` and `markdown` library.
-- **EmailSpecialist** (`email_specialist.py`): EML uses Python's stdlib
-  `email` package; MSG requires `aspose-email-foss`.
-
-### 5.2 Foreman complexity classification
-
-`JobComplexity` is an enum (`src/orf/agents/foreman.py:18`) with three
-values:
-
-- **SIMPLE:** one file, one format, default options. Direct channel call.
-- **MODERATE:** batch conversion, image sidecar, custom template. Parallel
-  channel calls via `ThreadPoolExecutor`.
-- **COMPLEX:** multi-document pipeline or cross-format.
-  Decomposed into sub-jobs; each sub-job routed to a specialist.
-
-### 5.3 Error recovery
-
-Every error has a `recovery_strategy` field, and the foreman acts on it
-(`src/orf/error_handlers/`):
-
-| Strategy | Action |
-|----------|--------|
-| `ABORT` | Stop the whole job, return failure to caller |
-| `SKIP` | Skip the failing sub-task, continue with the rest |
-| `RETRY` | Re-attempt with exponential backoff (3 attempts) |
-| `FALLBACK` | Use a fallback engine (e.g., pandoc-laTeX instead of weasyprint) |
-| `MANUAL_INTERVENTION` | Pause and surface the failure for manual handling |
-
-### 5.4 Why an agent layer at all?
-
-The CLI and MCP tools expose individual conversions. A real
-localization pipeline needs to decide:
-
-- Should I use the MD path or the XLIFF path?
-- Should the PDF be WeasyPrint or LaTeX?
-- Should I extract images to a sidecar or inline them?
-- Is this a cross-format conversion? (Then the MD path is required — the
-  XLIFF path is format-preserving.)
-
-The Foreman encapsulates those decisions. Today it is used by ORF's
-internal test orchestration and by a few agent-style batch jobs. The
-CLI/MCP surface remains the primary user-facing API.
-
----
-
-## 6. MCP server design
+## 5. MCP server design
 
 The MCP server (`src/orf/mcp/server.py`) is intentionally thin:
 
@@ -392,7 +295,7 @@ The MCP server (`src/orf/mcp/server.py`) is intentionally thin:
 
 ---
 
-## 7. Content-addressed cache
+## 6. Content-addressed cache
 
 A small but useful piece of plumbing: ORF caches every successful
 conversion under `~/.omni_cache/orf/<sha256>.<ext>` (configurable via
@@ -414,30 +317,30 @@ The cache:
 
 ---
 
-## 8. Key design decisions
+## 7. Key design decisions
 
-### 8.1 Why two paths (MD and XLIFF)?
+### 7.1 Why two paths (MD and XLIFF)?
 
 Fidelity vs. flexibility. The XLIFF path is lossless for layout but
 format-bound. The MD path is format-agnostic but loses paragraph-level
 structure. Forcing one on all users would either lose fidelity or block
 format conversion. Keeping both is the right call.
 
-### 8.2 Why pandoc instead of writing our own DOCX writer?
+### 7.2 Why pandoc instead of writing our own DOCX writer?
 
 DOCX (Office Open XML) is a 6,000-page spec with hundreds of edge cases
 (nested styles, run properties, themes, footnotes, comments, ...).
 Pandoc has been battle-tested for a decade. Wrapping pandoc is far
 cheaper and more correct than re-implementing the OOXML writer.
 
-### 8.3 Why a `ConverterOptions` dataclass instead of `**kwargs`?
+### 7.3 Why a `ConverterOptions` dataclass instead of `**kwargs`?
 
 Pre-v0.4.1, channels took `**options: Any` — the cost was
 misnamed-flag bugs that surfaced deep inside a channel. The dataclass
 catches them at the boundary. CHANGELOG v0.4.1: 98 failing tests → 25
 failing tests after the migration.
 
-### 8.4 Why the MCP server is a thin CLI wrapper?
+### 7.4 Why the MCP server is a thin CLI wrapper?
 
 A wrapper is:
 
@@ -449,7 +352,7 @@ A wrapper is:
   aliases directly; the CLI is exercised by the CLI integration tests.
   Both share the same underlying channel.
 
-### 8.5 Why is MSG discouraged?
+### 7.5 Why is MSG discouraged?
 
 `aspose-email-foss` is a community fork of a commercial library. The
 licensing is GPLv3, the maintenance is volunteer-driven, and the
@@ -458,7 +361,7 @@ needs no extra dependency, and is universally supported. ORF's
 recommendation: use `.eml` unless you have a hard requirement for
 Outlook-native MSG.
 
-### 8.6 Why strip test seams in the MCP subprocess env?
+### 7.6 Why strip test seams in the MCP subprocess env?
 
 ORF has several `OMNI_TEST_*` environment variables that monkey-patch
 `subprocess.run`, the LLM client, etc. If a test harness starts the MCP
@@ -468,7 +371,7 @@ the monkey-patch would silently route every call to a stub DOCX. The
 stripping the seams from the CLI subprocess env. The list is centralized
 so adding a new seam means updating one constant plus one test.
 
-### 8.7 Why document-wide (not paragraph-local) image dedup?
+### 7.7 Why document-wide (not paragraph-local) image dedup?
 
 OPP's `paragraph_index` is off-by-one vs. ORF's `//w:p` enumeration
 (observed in the Haier DOCX: OPP says paragraph 6, skeleton places
@@ -478,7 +381,7 @@ Document-wide `<wp:extent>` cx/cy match is the only safe key.
 
 ---
 
-## 9. Testing strategy
+## 8. Testing strategy
 
 ORF has 400+ tests across:
 
