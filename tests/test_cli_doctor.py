@@ -77,8 +77,9 @@ def test_doctor_default_install_degrades_but_does_not_fail(
     pdf = next(check for check in payload["checks"] if check["id"] == "pdf-engine")
     assert pdf["severity"] == "optional"
     assert pdf["status"] == "warn"
-    assert "md→pdf" in pdf["detail"]
-    assert "xliff→pdf" in pdf["detail"]
+    assert "md->pdf" in pdf["detail"]
+    assert "xliff->pdf" in pdf["detail"]
+    assert pdf["detail"].isascii(), f"WARN detail must stay ASCII for Windows consoles: {pdf['detail']!r}"
     assert pdf["remedy"]
 
     human = runner.invoke(main, ["doctor"])

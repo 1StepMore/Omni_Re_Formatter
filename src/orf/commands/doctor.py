@@ -168,7 +168,7 @@ def _check_pdf_engine() -> dict[str, Any]:
     return _warn(
         "pdf-engine",
         "degraded:no-pdf-engine",
-        "no PDF engine found (weasyprint, pdflatex, xelatex) — md→pdf / xliff→pdf will be skipped",
+        "no PDF engine found (weasyprint, pdflatex, xelatex) - md->pdf / xliff->pdf will be skipped",
         'install one: `pip install "omni-re-formatter[weasyprint]"` '
         "or a TeX engine (`sudo apt install texlive-xetex`)",
     )
