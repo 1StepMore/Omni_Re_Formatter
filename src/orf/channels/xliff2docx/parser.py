@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from typing import Any
+from xml.sax.saxutils import quoteattr as _xml_quoteattr
 from xml.sax.saxutils import unescape as _xml_unescape
 
 from lxml import etree
@@ -65,6 +66,74 @@ def _strip_inline_tags(target_text: str) -> str:
 
 _XML_ENTITY_MAP = {"&quot;": '"'}
 
+_XML_NS = "http://www.w3.org/XML/1998/namespace"
+
+
+def _attribute_name(name: str) -> str:
+    """Render an lxml attribute key back as a plain XML attribute name."""
+    if not name.startswith("{"):
+        return name
+    qname = etree.QName(name)
+    if qname.namespace == _XML_NS:
+        return f"xml:{qname.localname}"
+    return qname.localname
+
+
+def _serialize_inline_marker(el: etree._Element, localname: str) -> str:
+    """Serialize an element-form ``<bx>``/``<ex>`` back to XLIFF tag text.
+
+    ``id``/``type`` are emitted first so the downstream ``build_formatted_runs``
+    regexes (which expect ``id`` before ``type``) match the same textual form
+    OPP/OL produce when the markers are escaped into the target text.
+    """
+    attrs = dict(el.attrib)
+    ordered: list[tuple[str, str]] = []
+    for key in ("id", "type"):
+        if key in attrs:
+            ordered.append((key, attrs.pop(key)))
+    ordered.extend(attrs.items())
+    rendered = "".join(
+        f" {_attribute_name(key)}={_xml_quoteattr(value)}"
+        for key, value in ordered
+    )
+    return f"<{localname}{rendered}/>"
+
+
+def _serialize_target_content(target_el: etree._Element) -> str:
+    """Serialize target content, preserving element-form inline markers.
+
+    ``itertext()`` keeps text and tails but drops ``<bx>``/``<ex>`` child
+    elements entirely.  Downstream backfill expects the textual
+    ``<bx .../>``/``<ex .../>`` form (the form it already handles when a
+    producer escapes the tags into text), so element-form markers are
+    re-serialized in document order.  Every other child is walked like
+    ``itertext()`` did: its text, descendants and tail are kept, its tag
+    is not.
+    """
+    parts: list[str] = []
+
+    def _walk(el: etree._Element) -> None:
+        if el.text:
+            parts.append(el.text)
+        for child in el:
+            localname = (
+                etree.QName(child).localname.lower()
+                if isinstance(child.tag, str)
+                else ""
+            )
+            if localname in ("bx", "ex"):
+                parts.append(_serialize_inline_marker(child, localname))
+                # Markers are empty in XLIFF, but never drop content a
+                # producer nested inside one.
+                parts.extend(child.itertext())
+            else:
+                _walk(child)
+            if child.tail:
+                parts.append(child.tail)
+
+    _walk(target_el)
+    return "".join(parts)
+
 
 def _target_text(target_el: etree._Element | None) -> str:
     """Extract target text, resolving one extra XML-escaping layer.
@@ -73,11 +142,15 @@ def _target_text(target_el: etree._Element | None) -> str:
     producer escaped inline markup twice (``&amp;lt;bx`` in the file) the
     extraction leaves a literal ``&lt;bx``; unescaping once more restores the
     real ``<bx>``/``<ex>`` markup every downstream backfill path expects.
+
+    Element-form inline markers (``<bx .../>``/``<ex .../>`` as real XML
+    children, as OL emits them) are re-serialized to that same textual form
+    instead of being dropped by ``itertext()``.
     """
     if target_el is None:
         return ""
     return _xml_unescape(
-        _strip_wrapper("".join(target_el.itertext())),
+        _strip_wrapper(_serialize_target_content(target_el)),
         _XML_ENTITY_MAP,
     )
 
