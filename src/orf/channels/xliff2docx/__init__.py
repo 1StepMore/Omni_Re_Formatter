@@ -592,6 +592,31 @@ class XLIFF2DOCXConverter(BaseConverter):
         warnings: list[str] = []
         inline_elements_applied = 0
 
+        def _account_inline(
+            *,
+            wrote: bool,
+            applied: bool,
+            target_text: str,
+            inline_elements: list[InlineElement],
+        ) -> None:
+            """Count a unit's inline elements once when formatting was applied.
+
+            Formatting comes either from preserved ``<bx>``/``<ex>`` target
+            tags (``build_formatted_runs`` path) or from the source-side
+            fallback (``_apply_source_formatting``).  The two are mutually
+            exclusive, so a unit is never counted twice.
+            """
+            nonlocal inline_elements_applied
+            if not inline_elements:
+                return
+            has_target_markup = bool(
+                re.search(r"<\s*/?\s*(?:bx|ex)\b", target_text, re.IGNORECASE)
+            )
+            if applied or (wrote and has_target_markup):
+                inline_elements_applied += sum(
+                    1 for elem in inline_elements if elem.type != "close"
+                )
+
         # 1. Load skeleton (original DOCX ZIP)
         try:
             skeleton_data = self.skeleton_loader.load_skeleton(str(input_skeleton))
@@ -687,7 +712,7 @@ class XLIFF2DOCXConverter(BaseConverter):
                 # Phase B.2: position-based lookup via resname="para_index_N"
                 if tu.get("para_index") is not None:
                     try:
-                        self._backfill_by_position(
+                        wrote = self._backfill_by_position(
                             root, body_paragraphs,
                             tu["para_index"],
                             target_text,
@@ -695,6 +720,11 @@ class XLIFF2DOCXConverter(BaseConverter):
                         # ORF#33: apply source inline formatting if LLM dropped bx/ex
                         root, _applied = self._apply_source_formatting(
                             root, inline_elements, target_text,
+                        )
+                        _account_inline(
+                            wrote=wrote, applied=_applied,
+                            target_text=target_text,
+                            inline_elements=inline_elements,
                         )
                         if _applied and root is not None:
                             # FIX-#9: rebuild lookup indexes from the new root
@@ -724,7 +754,7 @@ class XLIFF2DOCXConverter(BaseConverter):
                         ).strip()
                         if orig_zh and orig_zh not in chinese_to_target:
                             chinese_to_target[orig_zh] = target_text
-                        self._backfill_by_non_body_position(
+                        wrote = self._backfill_by_non_body_position(
                             all_paragraphs,
                             non_body_idx,
                             target_text,
@@ -732,6 +762,11 @@ class XLIFF2DOCXConverter(BaseConverter):
                         # ORF#33: apply source inline formatting if LLM dropped bx/ex
                         root, _applied = self._apply_source_formatting(
                             root, inline_elements, target_text,
+                        )
+                        _account_inline(
+                            wrote=wrote, applied=_applied,
+                            target_text=target_text,
+                            inline_elements=inline_elements,
                         )
                         if _applied and root is not None:
                             # FIX-#9: rebuild lookup indexes from the new root
@@ -792,6 +827,11 @@ class XLIFF2DOCXConverter(BaseConverter):
                         root, _applied = self._apply_source_formatting(
                             root, inline_elements, target_text,
                         )
+                        _account_inline(
+                            wrote=cell_applied, applied=_applied,
+                            target_text=target_text,
+                            inline_elements=inline_elements,
+                        )
                         if _applied and root is not None:
                             # FIX-#9: rebuild lookup indexes from the new root
                             (body_paragraphs, all_paragraphs,
@@ -814,7 +854,7 @@ class XLIFF2DOCXConverter(BaseConverter):
                     )
 
                 try:
-                    self._backfill_translation(
+                    wrote = self._backfill_translation(
                         root, body_paragraphs,
                         tu["source"],
                         target_text,
@@ -826,6 +866,11 @@ class XLIFF2DOCXConverter(BaseConverter):
                     # ORF#33: apply source inline formatting if LLM dropped bx/ex
                     root, _applied = self._apply_source_formatting(
                         root, inline_elements, target_text,
+                    )
+                    _account_inline(
+                        wrote=wrote, applied=_applied,
+                        target_text=target_text,
+                        inline_elements=inline_elements,
                     )
                     if _applied and root is not None:
                         # FIX-#9: rebuild lookup indexes from the new root

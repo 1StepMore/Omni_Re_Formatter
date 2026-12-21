@@ -16,9 +16,29 @@ from lxml import etree
 from orf.logging import get_logger
 from orf.skeleton.inline_formatting import InlineElement
 
-from ._ns import WORD_NS_MAP, W_NS, FUZZY_MATCH_THRESHOLD
+from ._ns import (
+    FUZZY_MATCH_THRESHOLD,
+    WORD_NS_MAP,
+    W_NS,
+    _INLINE_TAGS_RE,
+)
 
 logger = get_logger("channel.xliff2docx.matcher")
+
+# Same marker shape the backfill branches use to decide whether the target
+# carries real XLIFF inline markup (kept in sync with _INLINE_TAGS_RE).
+_INLINE_MARKER_RE = re.compile(r"<\s*/?\s*(?:bx|ex)\b", re.IGNORECASE)
+
+
+def _has_inline_markers(text: str) -> bool:
+    return bool(_INLINE_MARKER_RE.search(text or ""))
+
+
+def _strip_markers(text: str) -> str:
+    """Defense-in-depth: remove leftover bx/ex markup from plain-text writes."""
+    if not _has_inline_markers(text):
+        return text
+    return _INLINE_TAGS_RE.sub("", text)
 
 # ── OPP#80 Wave 1: paragraph-scoped table-cell write-back ──────────
 #
@@ -49,6 +69,64 @@ def _distribute_text_across_runs(runs: list, target_text: str) -> None:
             runs[-1].text += '\n' + line
     for r in runs[len(lines):]:
         r.text = ""
+
+
+def _run_shell_is_empty(run: etree._Element) -> bool:
+    """True when ``run`` holds only run properties and empty text nodes.
+
+    A run that still carries a drawing, break, tab, field char, ... is NOT
+    empty: the caller must keep it (its text is cleared, the rest is
+    preserved).
+    """
+    for child in run:
+        if child.tag == f"{{{W_NS}}}rPr":
+            continue
+        if child.tag == f"{{{W_NS}}}t" and not child.text:
+            continue
+        return False
+    return True
+
+
+def _replace_runs_with_formatted(
+    old_runs: list[etree._Element],
+    formatted_runs: list[etree._Element],
+) -> bool:
+    """Replace ``old_runs`` (``w:t`` elements) with ``formatted_runs`` (``w:r``).
+
+    The formatted runs are inserted into the paragraph owning ``old_runs[0]``
+    at that run's position.  Every old ``w:t`` is then emptied and the run
+    shells that end up holding nothing but ``w:rPr`` / empty ``w:t`` are
+    removed, so the paragraph does not accumulate ghost runs (ORF#168).
+
+    Returns False when the first old run has no paragraph ancestor.
+    """
+    if not old_runs:
+        return False
+    run_el = old_runs[0].getparent()
+    if run_el is None:
+        return False
+    para = run_el.getparent()
+    if para is None:
+        return False
+
+    anchor = list(para).index(run_el)
+    for offset, formatted in enumerate(formatted_runs):
+        para.insert(anchor + offset, formatted)
+
+    for t_elem in old_runs:
+        t_elem.text = ""
+
+    seen: list[etree._Element] = []
+    for t_elem in old_runs:
+        parent = t_elem.getparent()
+        if parent is not None and parent not in seen:
+            seen.append(parent)
+    for run in seen:
+        if _run_shell_is_empty(run):
+            grandparent = run.getparent()
+            if grandparent is not None:
+                grandparent.remove(run)
+    return True
 
 
 def collect_all_paragraphs(root: etree._Element) -> list[etree._Element]:
@@ -129,36 +207,21 @@ def backfill_by_position(
 
     # BX/EX leak fix: parse inline tags into formatted DOCX runs
     formatted_runs = build_formatted_runs_fn(target_text)
-    has_real_inline_tags = bool(
-        re.search(
-            r"<\s*/?\s*bx\b|<\s*/?\s*ex\b",
-            target_text,
-        )
-    )
+    has_real_inline_tags = _has_inline_markers(target_text)
     if formatted_runs and has_real_inline_tags:
-        target_run = runs[0]
-        parent = target_run.getparent()
-        if parent is not None:
-            insert_pos = list(parent.getparent()).index(parent) if parent.getparent() is not None else -1
-            if insert_pos >= 0:
-                parent_para = parent.getparent()
-                for i, fr in enumerate(formatted_runs):
-                    parent_para.insert(
-                        list(parent_para).index(parent) + i,
-                        fr,
-                    )
-                target_run.text = ""
-                for r in runs[1:]:
-                    r.text = ""
-                return True
-            # Fallback: strip tags if parent manipulation fails
-            runs[0].text = strip_inline_tags_fn(target_text)
-            for r in runs[1:]:
-                r.text = ""
+        if _replace_runs_with_formatted(runs, formatted_runs):
             return True
+        # Fallback: strip tags if parent manipulation fails
+        runs[0].text = strip_inline_tags_fn(target_text)
+        for r in runs[1:]:
+            r.text = ""
+        return True
 
-    # No bx/ex tags — plain text path
-    _distribute_text_across_runs(runs, target_text)
+    # No bx/ex tags — plain text path (never leak raw markup)
+    _distribute_text_across_runs(
+        runs,
+        strip_inline_tags_fn(target_text) if has_real_inline_tags else target_text,
+    )
     return True
 
 
@@ -187,33 +250,19 @@ def backfill_by_non_body_position(
 
     # BX/EX leak fix: parse inline tags into formatted DOCX runs
     formatted_runs = build_formatted_runs_fn(target_text)
-    has_real_inline_tags = bool(
-        re.search(
-            r"<\s*/?\s*bx\b|<\s*/?\s*ex\b",
-            target_text,
-        )
-    )
+    has_real_inline_tags = _has_inline_markers(target_text)
     if formatted_runs and has_real_inline_tags:
-        target_run = runs[0]
-        parent = target_run.getparent()
-        if parent is not None:
-            parent_para = parent.getparent()
-            if parent_para is not None:
-                for i, fr in enumerate(formatted_runs):
-                    parent_para.insert(
-                        list(parent_para).index(parent) + i,
-                        fr,
-                    )
-                target_run.text = ""
-                for r in runs[1:]:
-                    r.text = ""
-                return True
-            runs[0].text = strip_inline_tags_fn(target_text)
-            for r in runs[1:]:
-                r.text = ""
+        if _replace_runs_with_formatted(runs, formatted_runs):
             return True
+        runs[0].text = strip_inline_tags_fn(target_text)
+        for r in runs[1:]:
+            r.text = ""
+        return True
 
-    _distribute_text_across_runs(runs, target_text)
+    _distribute_text_across_runs(
+        runs,
+        strip_inline_tags_fn(target_text) if has_real_inline_tags else target_text,
+    )
     return True
 
 
@@ -287,33 +336,19 @@ def _write_runs_in_paragraph(
     reach a sibling paragraph of the cell.
     """
     formatted_runs = build_formatted_runs_fn(target_text)
-    has_real_inline_tags = bool(
-        re.search(
-            r"<\s*/?\s*bx\b|<\s*/?\s*ex\b",
-            target_text,
-        )
-    )
+    has_real_inline_tags = _has_inline_markers(target_text)
     if formatted_runs and has_real_inline_tags:
-        target_run = runs[0]
-        parent = target_run.getparent()
-        if parent is not None:
-            parent_para = parent.getparent()
-            if parent_para is not None:
-                for i, fr in enumerate(formatted_runs):
-                    parent_para.insert(
-                        list(parent_para).index(parent) + i,
-                        fr,
-                    )
-                target_run.text = ""
-                for r in runs[1:]:
-                    r.text = ""
-                return
-            target_run.text = strip_inline_tags_fn(target_text)
-            for r in runs[1:]:
-                r.text = ""
+        if _replace_runs_with_formatted(runs, formatted_runs):
             return
+        runs[0].text = strip_inline_tags_fn(target_text)
+        for r in runs[1:]:
+            r.text = ""
+        return
 
-    _distribute_text_across_runs(runs, target_text)
+    _distribute_text_across_runs(
+        runs,
+        strip_inline_tags_fn(target_text) if has_real_inline_tags else target_text,
+    )
 
 
 def backfill_by_table_cell(
@@ -418,33 +453,19 @@ def backfill_by_table_cell(
 
     # BX/EX leak fix: parse inline tags into formatted DOCX runs
     formatted_runs = build_formatted_runs_fn(target_text)
-    has_real_inline_tags = bool(
-        re.search(
-            r"<\s*/?\s*bx\b|<\s*/?\s*ex\b",
-            target_text,
-        )
-    )
+    has_real_inline_tags = _has_inline_markers(target_text)
     if formatted_runs and has_real_inline_tags:
-        target_run = runs[0]
-        parent = target_run.getparent()
-        if parent is not None:
-            parent_para = parent.getparent()
-            if parent_para is not None:
-                for i, fr in enumerate(formatted_runs):
-                    parent_para.insert(
-                        list(parent_para).index(parent) + i,
-                        fr,
-                    )
-                target_run.text = ""
-                for r in runs[1:]:
-                    r.text = ""
-                return True
-            target_run.text = strip_inline_tags_fn(target_text)
-            for r in runs[1:]:
-                r.text = ""
+        if _replace_runs_with_formatted(runs, formatted_runs):
             return True
+        runs[0].text = strip_inline_tags_fn(target_text)
+        for r in runs[1:]:
+            r.text = ""
+        return True
 
-    _distribute_text_across_runs(runs, target_text)
+    _distribute_text_across_runs(
+        runs,
+        strip_inline_tags_fn(target_text) if has_real_inline_tags else target_text,
+    )
     return True
 
 
@@ -483,7 +504,7 @@ def backfill_fallback_textboxes(
                 continue
             runs = p.xpath("./w:r/w:t", namespaces=WORD_NS_MAP_LOCAL)
             if runs:
-                _distribute_text_across_runs(runs, target_text)
+                _distribute_text_across_runs(runs, _strip_markers(target_text))
 
 
 def fallback_backfill(target_text: str) -> bool:
@@ -541,7 +562,15 @@ def backfill_translation(
             t_elem = wt_text_map.get(source_stripped)
         if t_elem is not None:
             found = True
-            t_elem.text = target_text
+            formatted_runs = (
+                build_formatted_runs_fn(target_text)
+                if _has_inline_markers(target_text)
+                else []
+            )
+            if formatted_runs:
+                _replace_runs_with_formatted([t_elem], formatted_runs)
+            else:
+                t_elem.text = _strip_markers(target_text)
 
     if not found:
         # Pattern A: O(1) exact match on body paragraphs
@@ -612,7 +641,7 @@ def fuzzy_backfill(
         para_text = "".join(r.text or "" for r in runs)
         if len(para_text.strip()) < 4:
             return False
-        _distribute_text_across_runs(runs, target_text)
+        _distribute_text_across_runs(runs, _strip_markers(target_text))
         return True
     return False
 
@@ -714,19 +743,10 @@ def backfill_split_runs(
 
     formatted_runs = build_formatted_runs_fn(target_text)
     if formatted_runs:
-        target_run = runs[target_run_idx]
-        parent = target_run.getparent()
-        if parent is not None:
-            insert_pos = list(parent).index(target_run)
-            for fr in formatted_runs:
-                parent.insert(insert_pos, fr)
-                insert_pos += 1
-            target_run.text = ""
-            for j in range(target_run_idx + 1, len(runs)):
-                runs[j].text = ""
+        _replace_runs_with_formatted(runs[target_run_idx:], formatted_runs)
         return True
 
-    runs[target_run_idx].text = target_text
+    runs[target_run_idx].text = _strip_markers(target_text)
     for j in range(target_run_idx + 1, len(runs)):
         runs[j].text = ""
     return True
