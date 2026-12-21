@@ -54,25 +54,6 @@ It checks:
 **To add a new file format**: edit `PathValidator.ALLOWED_EXTENSIONS` in
 `src/orf/mcp/security.py:62` AND add it to the README env var table.
 
-## Foreman + Specialist orchestration
-
-ORF includes a full agent orchestration system (separate from the
-MCP server):
-
-- `src/orf/agents/foreman.py` — `ForemanAgent` decomposes a job into
-  sub-tasks and routes to specialists based on document type.
-- `src/orf/agents/specialists/` — one specialist per format family:
-  - `format_specialist.py` (DOCX/ODT/EPUB/PPTX)
-  - `data_specialist.py` (XLSX/CSV/JSON)
-  - `markup_specialist.py` (XML/HTML)
-  - `email_specialist.py` (EML/MSG)
-
-To run a Foreman-driven batch:
-```bash
-python -c "from orf.agents.foreman import ForemanAgent; \
-           ForemanAgent().run('docs/', target_format='docx')"
-```
-
 ## Known issues / gotchas
 
 - **E2E-07**: XLIFF→DOCX inline image dedup. The cx/cy match is

@@ -69,7 +69,7 @@
 |:--|:--|:--|
 | 渲染层视觉校验（排版、字体、分页） | 不在 ORF，交 Open Design | 判据：错下游不会崩，属审美 |
 | 目标格式白名单 | 不做 | 格式支持由 pandoc 能力决定，硬编码白名单会挡住 pandoc 升级 |
-| 溢出「自动修复」（`OverflowCorrector` 把译文按词数截断加 `...`，标记 `llm_shorten_placeholder`） | 已删除 | 判据：溢出是事实、改写是语义决策。截断产出的是"看起来修好了"的残句，比不修更坏；且全仓无调用方。回归证据：`tests/test_overflow_corrector.py::TestOverflowCorrector::test_correct_document_reports_unresolved_issues`（超限元素原样返回、不产生 fixed 记录）与 `::test_correct_document_multiple_issues`（多条溢出全部作为未解决返回）|
+| 溢出「自动修复」（把译文按词数截断加 `...`，标记为占位缩短） | 已删除 | 判据：溢出是事实、改写是语义决策。截断产出的是"看起来修好了"的残句，比不修更坏；且全仓无调用方。该实现已随 src/orf/ai/ 一并删除。 |
 
 ## 与 Agent 的分工
 
