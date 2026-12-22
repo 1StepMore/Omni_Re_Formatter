@@ -8,9 +8,9 @@
 | Document | Lines |
 |---|---:|
 | AGENTS.md | 199 |
-| README.md | 418 |
+| README.md | 412 |
 | docs/API.md | 468 |
-| docs/ARCHITECTURE.md | 403 |
+| docs/ARCHITECTURE.md | 402 |
 | docs/TROUBLESHOOTING.md | 512 |
 | docs/TUTORIAL.md | 387 |
 | docs/adr/0001-doc-inventory-gate.md | 48 |

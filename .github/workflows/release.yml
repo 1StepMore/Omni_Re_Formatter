@@ -51,7 +51,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
-          pip install lxml weasyprint boto3 azure-storage-blob openai build
+          pip install lxml weasyprint openai build
 
       - name: Download dist
         uses: actions/download-artifact@v4

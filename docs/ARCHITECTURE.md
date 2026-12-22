@@ -48,7 +48,6 @@ src/orf/
 ├── skeleton/                    # skeleton.zip loader & XML helpers
 │   ├── skeleton_loader.py
 │   └── inline_formatting.py
-├── cloud/                       # S3 / Azure Blob clients
 ├── mcp/                         # Agent-facing MCP server (7 tools)
 │   ├── server.py                # Standard mcp library server (mcp 1.27.2)
 │   ├── schemas.py               # Pydantic models (ImagePlacement, ...)
