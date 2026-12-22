@@ -59,10 +59,6 @@ Environment variables:
 - `OMNI_TEST_FAKE_PANDOC=1` — Bypass pandoc for test/dev (generates stub DOCX)
 - `OMNI_CACHE_DIR` — Cache root (default: `~/.omni_cache/orf/`)
 
-Optional for cloud storage:
-- `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` — S3 upload
-- `AZURE_STORAGE_CONNECTION_STRING` — Azure Blob upload
-
 ## Pitfalls
 - **No pandoc**: DOCX/ODT/EPUB/RTF/ICML require pandoc (auto-installed via `pypandoc-binary`)
 - **MSG output**: Requires commercial Aspose.Email; use `.eml` instead (open standard)

@@ -40,9 +40,6 @@ this module".
 ### XLIFF Backfill
 - DOCX, PPTX, EPUB, HTML, ODT, PDF, JSON, XLSX, EML
 
-### Cloud Storage
-- AWS S3, Azure Blob Storage
-
 ### AI Assistance
 - Layout overflow detection and correction
 
@@ -98,7 +95,6 @@ pip install -e ".[dev]"
 
 # Optional dependencies
 pip install -e ".[weasyprint]"   # PDF generation
-pip install -e ".[cloud]"       # S3/Azure support
 pip install -e ".[ai]"          # AI layout correction
 pip install -e ".[office]"      # XLSX support
 pip install -e ".[notebook]"    # IPYNB support
@@ -301,7 +297,6 @@ src/orf/
 ├── detection/         # Auto-format detection
 ├── resources/        # Image resource management
 ├── skeleton/          # skeleton.zip loading and backfill
-├── cloud/            # S3, Azure Blob clients
 ├── mcp/              # MCP Server (Agent integration layer)
 │   ├── server.py     # Standard mcp library server, 7 tools
 │   ├── schemas.py    # Pydantic type models
@@ -321,7 +316,6 @@ src/orf/
 - 400+ test cases (including MCP integration tests + end-to-end pipeline tests)
 - MD backfill: 16 formats (DOCX, ODT, EPUB, HTML, RTF, PDF, PPTX, ICML, SRT, XLSX, CSV, JSON, XML, IPYNB, EML, MSG)
 - XLIFF backfill: 9 formats (DOCX, PPTX, EPUB, HTML, ODT, PDF, JSON, XLSX, EML)
-- Cloud storage: S3 + Azure Blob integration
 - Data formats: XLSX, CSV, JSON
 - Structured markup: XML
 - Jupyter notebooks: IPYNB

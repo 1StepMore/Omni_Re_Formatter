@@ -34,6 +34,7 @@
 
 ### 🧹 清理 / Removed
 
+- 移除云存储支持（owner 2026-12-22 批准）：`src/orf/cloud/`（S3 / Azure Blob 客户端）、`tests/test_cloud_clients.py`、`tests/test_hitl_and_cloud.py`、`[cloud]` extra 以及 `boto3` / `azure-storage-blob` / `moto` dev 依赖；无生产调用方。
 - 移除未使用的死代码包 `src/orf/agents/` 与 `src/orf/ai/`，以及只覆盖它们的 9 个测试文件；无生产调用方。
 
 ## v0.4.17 (2026-07-22)
