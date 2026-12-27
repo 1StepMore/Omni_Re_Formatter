@@ -10,6 +10,18 @@ from orf.channels.md2pptx import MD2PPTXConverter
 from orf.converters.base import ConversionResult
 
 
+def _write_content_pptx(path: Path) -> None:
+    """Write a PPTX with one slide and text (ORF#181 content check)."""
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(4), Inches(1))
+    box.text_frame.text = "placeholder"
+    prs.save(str(path))
+
+
 # E2E-79: convert() does a shutil.which() pre-flight before subprocess.run,
 # so @patch("subprocess.run") alone doesn't bypass it. Skip when missing.
 _md2pptx_missing = shutil.which("md2pptx") is None
@@ -64,7 +76,7 @@ class TestMD2PPTXConverter:
         output = tmp_path / "output.pptx"
 
         def fake_run(cmd, **kwargs):
-            write_minimal_artifact(cmd[-1], "pptx")
+            _write_content_pptx(Path(cmd[-1]))
             return MagicMock(returncode=0, stdout="", stderr="")
 
         mock_run.side_effect = fake_run
@@ -189,7 +201,7 @@ class TestMD2PPTXConverter:
             return None
 
         def fake_run(cmd, **kwargs):
-            write_minimal_artifact(cmd[-1], "pptx")
+            _write_content_pptx(Path(cmd[-1]))
             return CompletedProcess(cmd, 0, stdout="", stderr="")
 
         with patch.object(md2pptx_mod.shutil, "which", side_effect=fake_which), \

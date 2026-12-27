@@ -61,6 +61,41 @@ def _md2pptx_install_hint() -> str:
     )
 
 
+def _pptx_has_content(path: Path) -> tuple[bool, str]:
+    """Return (ok, reason): PPTX must have >=1 slide with non-empty text.
+
+    md2pptx exits 0 on markdown without ATX headings while writing a deck with
+    zero slides, which the structural validator accepts (ORF#181). Text in a
+    text frame or any table cell counts as content.
+    """
+    try:
+        from pptx import Presentation  # type: ignore[import-not-found]
+    except ImportError:
+        # Optional parser not installed; the structural validator already ran.
+        return True, ""
+
+    try:
+        presentation = Presentation(str(path))
+    except Exception as exc:  # expected: library parser error
+        return False, f"PPTX cannot be opened by python-pptx: {exc}"
+
+    if len(presentation.slides) == 0:
+        return False, "PPTX contains 0 slides"
+
+    for slide in presentation.slides:
+        for shape in slide.shapes:
+            if getattr(shape, "has_text_frame", False):
+                if shape.text_frame.text.strip():
+                    return True, ""
+            if getattr(shape, "has_table", False):
+                for row in shape.table.rows:
+                    for cell in row.cells:
+                        if cell.text.strip():
+                            return True, ""
+
+    return False, "PPTX contains no text in any slide"
+
+
 class MD2PPTXConverter(BaseConverter):
     """Markdown to PPTX converter using md2pptx CLI."""
 
@@ -85,8 +120,9 @@ class MD2PPTXConverter(BaseConverter):
         """Fallback: convert MD to PPTX via pandoc when md2pptx is unavailable."""
         _show_md2pptx_tip_once(logger)
         warning_msg = (
-            "md2pptx not found, using pandoc fallback — quality may differ. "
-            "Install md2pptx for higher-quality output (tip shown above)."
+            "md2pptx unavailable or produced unusable output, using pandoc "
+            "fallback — quality may differ. Install md2pptx for higher-quality "
+            "output (tip shown above)."
         )
         logger.warning(warning_msg)
         cmd = ["pandoc", str(input_path), "-o", str(output_path)]
@@ -211,10 +247,17 @@ class MD2PPTXConverter(BaseConverter):
                     result.returncode, stderr_summary or "<no stderr>",
                 )
                 detail = f": {stderr_summary}" if stderr_summary else ""
+                md2pptx_error = f"md2pptx exit {result.returncode}{detail}"
+                if shutil.which("pandoc") is not None:
+                    logger.warning(
+                        "md2pptx failed (exit %s); falling back to pandoc",
+                        result.returncode,
+                    )
+                    return self._convert_via_pandoc(input_path, output_path)
                 return ConversionResult(
                     output_path=output_path,
                     success=False,
-                    errors=[f"md2pptx exit {result.returncode}{detail}"],
+                    errors=[md2pptx_error],
                 )
             if result.stderr:
                 logger.warning(f"md2pptx stderr: {result.stderr}")
@@ -227,6 +270,14 @@ class MD2PPTXConverter(BaseConverter):
                     success=False,
                     errors=artifact_errors,
                 )
+
+            content_ok, content_reason = _pptx_has_content(output_path)
+            if not content_ok:
+                logger.warning(
+                    "md2pptx produced unusable PPTX (%s); falling back to pandoc",
+                    content_reason,
+                )
+                return self._convert_via_pandoc(input_path, output_path)
 
             return ConversionResult(
                 output_path=output_path,
