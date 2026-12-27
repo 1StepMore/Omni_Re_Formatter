@@ -198,3 +198,149 @@ def test_bad_xliff_path_exit_2(tmp_path: Path) -> None:
     product.write_text("Hello world", encoding="utf-8")
     res = run_gate(str(product), "--xliff", str(tmp_path / "nope.xliff"))
     assert res.returncode == 2
+
+
+# ---------------------------------------------------------------------------
+# Blind review #179 — translator / instruction leakage
+# ---------------------------------------------------------------------------
+
+# Condensed from the real blind-review sample (orf__haier.txt): the final
+# translation is preceded by the translator's system instruction, process
+# monologue and deliberation.
+_LEAKED_PRODUCT = (
+    "To empower integrated operations across smart home appliances and home "
+    "furnishings, Three-Winged Bird has remained focused on building three "
+    "platform capabilities. These \"three major capabilities\" are precisely "
+    "what underpin Three-Winged Bird's rapid growth.Wait — brand name: 三翼鸟 "
+    "is Haier's \"Three-Winged Bird\" brand. I'll use \"Three-Winged Bird "
+    "(Sanyiniao)\"? Better: use \"Sanyiniao\". Keep simple: \"Sanyiniao\".\n"
+    "\n"
+    "Let me produce final translation.\n"
+    "\n"
+    "Output only translation.To empower the integrated operation of smart home "
+    "appliances, Three-Winged Bird has remained committed."
+)
+
+
+def test_blind_review_leakage_is_defect(tmp_path: Path) -> None:
+    p = tmp_path / "leaked.txt"
+    p.write_text(_LEAKED_PRODUCT, encoding="utf-8")
+    res = run_gate(str(p), "--json")
+    assert res.returncode == 1, f"stdout={res.stdout}"
+    payload = json.loads(res.stdout)
+    joined = " ".join(payload["defects"]).lower()
+    assert "leakage" in joined
+    assert "output only translation" in joined
+    assert "let me" in joined
+
+
+def test_leakage_clean_product_is_not_flagged(tmp_path: Path) -> None:
+    p = tmp_path / "clean.txt"
+    p.write_text(
+        "To empower the integrated operation of smart home appliances, "
+        "Three-Winged Bird has remained committed to building three platform "
+        "capabilities. I will use the tool to measure the part.\n",
+        encoding="utf-8",
+    )
+    res = run_gate(str(p), "--json")
+    assert res.returncode == 0, f"stdout={res.stdout}"
+    assert json.loads(res.stdout)["defects"] == []
+
+
+def test_blind_review_docx_leakage_is_defect(tmp_path: Path) -> None:
+    p = _make_minimal_docx(
+        tmp_path / "leaked.docx", text="Translated body. Output only translation."
+    )
+    res = run_gate(str(p), "--json")
+    assert res.returncode == 1, f"stdout={res.stdout}"
+    assert "leakage" in " ".join(json.loads(res.stdout)["defects"]).lower()
+
+
+# ---------------------------------------------------------------------------
+# Blind review #179 — terminology / unit / spacing consistency
+# ---------------------------------------------------------------------------
+
+
+def test_blind_review_mixed_unit_forms_is_defect(tmp_path: Path) -> None:
+    p = tmp_path / "units.txt"
+    p.write_text(
+        "有效载荷为 3 kg 的 MR-3 协作机械臂。\n"
+        "MR-3 的有效载荷为 3 千克。\n"
+        "MR-25 的有效载荷为 25公斤。\n",
+        encoding="utf-8",
+    )
+    res = run_gate(str(p), "--json")
+    assert res.returncode == 1, f"stdout={res.stdout}"
+    joined = " ".join(json.loads(res.stdout)["defects"]).lower()
+    assert "unit" in joined
+
+
+def test_unit_single_form_is_not_flagged(tmp_path: Path) -> None:
+    p = tmp_path / "units.txt"
+    p.write_text("有效载荷为 3 kg 的 MR-3，最大为 25 kg 的 MR-25。\n", encoding="utf-8")
+    res = run_gate(str(p), "--json")
+    assert res.returncode == 0, f"stdout={res.stdout}"
+
+
+def test_blind_review_cjk_latin_spacing_is_defect(tmp_path: Path) -> None:
+    p = tmp_path / "spacing.txt"
+    p.write_text(
+        "Meridian Robotics 是一家全球性的工业自动化系统制造商。\n"
+        "Meridian Robotics在波士顿、慕尼黑和深圳设有研究中心。\n",
+        encoding="utf-8",
+    )
+    res = run_gate(str(p), "--json")
+    assert res.returncode == 1, f"stdout={res.stdout}"
+    joined = " ".join(json.loads(res.stdout)["defects"]).lower()
+    assert "spacing" in joined
+
+
+def test_cjk_latin_spacing_consistent_is_not_flagged(tmp_path: Path) -> None:
+    p = tmp_path / "spacing.txt"
+    p.write_text(
+        "Meridian Robotics 是一家全球性的工业自动化系统制造商。\n"
+        "Meridian Robotics 在波士顿设有研究中心。\n",
+        encoding="utf-8",
+    )
+    res = run_gate(str(p), "--json")
+    assert res.returncode == 0, f"stdout={res.stdout}"
+
+
+def test_blind_review_glossary_alias_mixing_is_defect(tmp_path: Path) -> None:
+    glossary = tmp_path / "glossary.txt"
+    glossary.write_text(
+        "# canonical | alias\n"
+        "Meridian Robotics | 子午线机器人公司\n"
+        "VX-Series | VX 系列\n",
+        encoding="utf-8",
+    )
+    p = tmp_path / "terms.txt"
+    p.write_text(
+        "Meridian Robotics 是一家全球性的工业自动化系统制造商。\n"
+        "子午线机器人公司成立于 2008 年。\n"
+        "VX-Series 相机检测 PCB 焊点。\n"
+        "VX 系列视觉系统提供亚毫米级精度。\n",
+        encoding="utf-8",
+    )
+    res = run_gate(str(p), "--glossary", str(glossary), "--json")
+    assert res.returncode == 1, f"stdout={res.stdout}"
+    joined = " ".join(json.loads(res.stdout)["defects"])
+    assert "terminology inconsistency" in joined
+
+
+def test_glossary_single_form_is_not_flagged(tmp_path: Path) -> None:
+    glossary = tmp_path / "glossary.txt"
+    glossary.write_text("Meridian Robotics | 子午线机器人公司\n", encoding="utf-8")
+    p = tmp_path / "terms.txt"
+    p.write_text("Meridian Robotics 服务于五大主要行业。\n", encoding="utf-8")
+    res = run_gate(str(p), "--glossary", str(glossary), "--json")
+    assert res.returncode == 0, f"stdout={res.stdout}"
+
+
+def test_missing_glossary_path_exit_2(tmp_path: Path) -> None:
+    p = tmp_path / "product.txt"
+    p.write_text("Hello world", encoding="utf-8")
+    res = run_gate(str(p), "--glossary", str(tmp_path / "nope.txt"))
+    assert res.returncode == 2
+    assert "does not exist" in (res.stdout + res.stderr).lower()
+

@@ -20,6 +20,20 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+# Let the gate run straight from a checkout (``python scripts/quality_gate.py``)
+# even when the ``orf`` package is not installed: put ``<repo>/src`` on the path.
+_SRC_DIR = Path(__file__).resolve().parents[1] / "src"
+if _SRC_DIR.is_dir() and str(_SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(_SRC_DIR))
+
+from orf.quality import (  # noqa: E402  (import after the path bootstrap)
+    find_glossary_inconsistencies,
+    find_leakage,
+    find_spacing_inconsistencies,
+    find_unit_inconsistencies,
+    parse_glossary,
+)
+
 PLACEHOLDER_MARKERS = [
     "Traceback (most recent call last)",
     "TODO",
@@ -106,6 +120,32 @@ def _check_common(text: str, *, label: str) -> list[str]:
     return defects
 
 
+def _check_leakage(text: str, *, label: str) -> list[str]:
+    """Translator monologue / system-instruction leakage (blind review #179)."""
+    return [
+        f"{label}: translator/instruction leakage — {hit.label} "
+        f"(line {hit.line}): {hit.snippet!r}"
+        for hit in find_leakage(text)
+    ]
+
+
+def _check_terminology(text: str, *, label: str, glossary: Path | None) -> list[str]:
+    """Terminology / unit / CJK-Latin-spacing consistency (blind review #179)."""
+    defects: list[str] = []
+    for hit in find_unit_inconsistencies(text):
+        defects.append(f"{label}: {hit.message}")
+    for hit in find_spacing_inconsistencies(text):
+        defects.append(f"{label}: {hit.message}")
+    if glossary is not None:
+        try:
+            entries = parse_glossary(glossary)
+        except OSError as exc:
+            raise ValueError(f"cannot read glossary: {exc}") from exc
+        for hit in find_glossary_inconsistencies(text, entries):
+            defects.append(f"{label}: {hit.message}")
+    return defects
+
+
 def _parse_xliff_targets(xliff_path: Path) -> list[str]:
     """Parse XLIFF and return list of target texts.
 
@@ -188,7 +228,13 @@ def _check_xliff(product_text: str, xliff_path: Path, *, allow_missing: int) -> 
     return defects
 
 
-def run_gate(path: Path, *, xliff: Path | None = None, allow_missing: int = 0) -> tuple[list[str], int]:
+def run_gate(
+    path: Path,
+    *,
+    xliff: Path | None = None,
+    allow_missing: int = 0,
+    glossary: Path | None = None,
+) -> tuple[list[str], int]:
     """Return (defects, files_checked).
 
     Raises ValueError for usage/read/open errors (exit 2).
@@ -198,26 +244,39 @@ def run_gate(path: Path, *, xliff: Path | None = None, allow_missing: int = 0) -
     if not path.is_file():
         raise ValueError(f"input path is not a file: {path}")
 
+    if glossary is not None:
+        if not glossary.exists():
+            raise ValueError(f"glossary path does not exist: {glossary}")
+        if not glossary.is_file():
+            raise ValueError(f"glossary path is not a file: {glossary}")
+
     defects: list[str] = []
     files_checked = 1
     suffix = path.suffix.lower()
 
     if suffix == ".docx":
+        label = "docx"
         text, docx_defects = _extract_docx_text(path)
         defects.extend(docx_defects)
         # Common checks run on extracted text; if extraction already flagged no-text,
         # the common empty check would be redundant but harmless. Keep both for clarity.
-        defects.extend(_check_common(text, label="docx"))
+        defects.extend(_check_common(text, label=label))
     elif suffix in {".txt", ".md"}:
+        label = suffix.lstrip(".")
         try:
             text = _read_text_file(path)
         except OSError as exc:
             raise ValueError(f"cannot read input file: {exc}") from exc
-        defects.extend(_check_common(text, label=suffix.lstrip(".")))
+        defects.extend(_check_common(text, label=label))
     else:
         # For other plain-text-like files, try to read as text; still apply common checks.
         # But spec only mentions .docx or .txt/.md. Treat unknown as read error to be safe.
         raise ValueError(f"unsupported input type: {suffix!r} (expected .docx, .txt, or .md)")
+
+    # Content-quality rules (blind review #179): translator leakage and
+    # terminology/unit/spacing consistency.
+    defects.extend(_check_leakage(text, label=label))
+    defects.extend(_check_terminology(text, label=label, glossary=glossary))
 
     if xliff is not None:
         files_checked += 1
@@ -243,6 +302,14 @@ def _build_parser() -> argparse.ArgumentParser:
         default=0,
         help="Allow up to N missing xliff targets (default: 0)",
     )
+    p.add_argument(
+        "--glossary",
+        help=(
+            "Optional glossary file (one term per line, forms separated by '|'; "
+            "first form canonical). Flags a document that uses more than one "
+            "form of the same term."
+        ),
+    )
     p.add_argument("--json", action="store_true", dest="json_output", help="Emit JSON result")
     return p
 
@@ -253,6 +320,7 @@ def main(argv: list[str] | None = None) -> int:
 
     path = Path(args.path)
     xliff = Path(args.xliff) if args.xliff else None
+    glossary = Path(args.glossary) if args.glossary else None
     allow_missing = args.allow_missing
     if allow_missing < 0:
         msg = "--allow-missing must be >= 0"
@@ -263,7 +331,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
-        defects, files_checked = run_gate(path, xliff=xliff, allow_missing=allow_missing)
+        defects, files_checked = run_gate(
+            path, xliff=xliff, allow_missing=allow_missing, glossary=glossary
+        )
     except ValueError as exc:
         if args.json_output:
             print(json.dumps({"defects": [str(exc)], "files": 0}, ensure_ascii=False))
