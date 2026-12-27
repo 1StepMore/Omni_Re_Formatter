@@ -1,6 +1,7 @@
 """MD to PPTX channel tests."""
 
 import shutil
+import zipfile
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
@@ -9,17 +10,23 @@ from conftest import write_minimal_artifact
 from orf.channels.md2pptx import MD2PPTXConverter
 from orf.converters.base import ConversionResult
 
+_SLIDE_XML_TEMPLATE = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+    'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
+    '<p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>{text}</a:t>'
+    "</a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"
+)
+
 
 def _write_content_pptx(path: Path) -> None:
-    """Write a PPTX with one slide and text (ORF#181 content check)."""
-    from pptx import Presentation
-    from pptx.util import Inches
-
-    prs = Presentation()
-    slide = prs.slides.add_slide(prs.slide_layouts[6])
-    box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(4), Inches(1))
-    box.text_frame.text = "placeholder"
-    prs.save(str(path))
+    """Write a minimal PPTX with one slide and text (ORF#181 content check)."""
+    write_minimal_artifact(path, "pptx")
+    with zipfile.ZipFile(path, "a") as archive:
+        archive.writestr(
+            "ppt/slides/slide1.xml",
+            _SLIDE_XML_TEMPLATE.format(text="placeholder"),
+        )
 
 
 # E2E-79: convert() does a shutil.which() pre-flight before subprocess.run,

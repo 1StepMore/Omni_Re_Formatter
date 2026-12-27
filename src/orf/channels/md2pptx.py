@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 from logging import Logger
 from typing import Optional
@@ -61,37 +64,39 @@ def _md2pptx_install_hint() -> str:
     )
 
 
+_SLIDE_XML_RE = re.compile(r"^ppt/slides/slide[^/]*\.xml$")
+_DRAWINGML_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+_A_T_TAG = f"{{{_DRAWINGML_NS}}}t"
+
+
 def _pptx_has_content(path: Path) -> tuple[bool, str]:
     """Return (ok, reason): PPTX must have >=1 slide with non-empty text.
 
     md2pptx exits 0 on markdown without ATX headings while writing a deck with
-    zero slides, which the structural validator accepts (ORF#181). Text in a
-    text frame or any table cell counts as content.
+    zero slides, which the structural validator accepts (ORF#181). Implemented
+    with stdlib only (zipfile + ElementTree) so the probe also works when
+    python-pptx is not installed.
     """
     try:
-        from pptx import Presentation  # type: ignore[import-not-found]
-    except ImportError:
-        # Optional parser not installed; the structural validator already ran.
-        return True, ""
+        archive = zipfile.ZipFile(path)
+    except Exception as exc:  # expected: unreadable/invalid ZIP
+        return False, f"PPTX cannot be opened: {exc}"
 
-    try:
-        presentation = Presentation(str(path))
-    except Exception as exc:  # expected: library parser error
-        return False, f"PPTX cannot be opened by python-pptx: {exc}"
+    with archive:
+        slide_names = sorted(
+            name for name in archive.namelist() if _SLIDE_XML_RE.match(name)
+        )
+        if not slide_names:
+            return False, "PPTX contains 0 slides"
 
-    if len(presentation.slides) == 0:
-        return False, "PPTX contains 0 slides"
-
-    for slide in presentation.slides:
-        for shape in slide.shapes:
-            if getattr(shape, "has_text_frame", False):
-                if shape.text_frame.text.strip():
+        for slide_name in slide_names:
+            try:
+                root = ET.fromstring(archive.read(slide_name))
+            except Exception as exc:  # expected: malformed slide XML
+                return False, f"PPTX slide XML cannot be parsed: {exc}"
+            for node in root.iter(_A_T_TAG):
+                if (node.text or "").strip():
                     return True, ""
-            if getattr(shape, "has_table", False):
-                for row in shape.table.rows:
-                    for cell in row.cells:
-                        if cell.text.strip():
-                            return True, ""
 
     return False, "PPTX contains no text in any slide"
 
