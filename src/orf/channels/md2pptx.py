@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 from logging import Logger
 from typing import Optional
@@ -61,6 +64,43 @@ def _md2pptx_install_hint() -> str:
     )
 
 
+_SLIDE_XML_RE = re.compile(r"^ppt/slides/slide[^/]*\.xml$")
+_DRAWINGML_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+_A_T_TAG = f"{{{_DRAWINGML_NS}}}t"
+
+
+def _pptx_has_content(path: Path) -> tuple[bool, str]:
+    """Return (ok, reason): PPTX must have >=1 slide with non-empty text.
+
+    md2pptx exits 0 on markdown without ATX headings while writing a deck with
+    zero slides, which the structural validator accepts (ORF#181). Implemented
+    with stdlib only (zipfile + ElementTree) so the probe also works when
+    python-pptx is not installed.
+    """
+    try:
+        archive = zipfile.ZipFile(path)
+    except Exception as exc:  # expected: unreadable/invalid ZIP
+        return False, f"PPTX cannot be opened: {exc}"
+
+    with archive:
+        slide_names = sorted(
+            name for name in archive.namelist() if _SLIDE_XML_RE.match(name)
+        )
+        if not slide_names:
+            return False, "PPTX contains 0 slides"
+
+        for slide_name in slide_names:
+            try:
+                root = ET.fromstring(archive.read(slide_name))
+            except Exception as exc:  # expected: malformed slide XML
+                return False, f"PPTX slide XML cannot be parsed: {exc}"
+            for node in root.iter(_A_T_TAG):
+                if (node.text or "").strip():
+                    return True, ""
+
+    return False, "PPTX contains no text in any slide"
+
+
 class MD2PPTXConverter(BaseConverter):
     """Markdown to PPTX converter using md2pptx CLI."""
 
@@ -85,8 +125,9 @@ class MD2PPTXConverter(BaseConverter):
         """Fallback: convert MD to PPTX via pandoc when md2pptx is unavailable."""
         _show_md2pptx_tip_once(logger)
         warning_msg = (
-            "md2pptx not found, using pandoc fallback — quality may differ. "
-            "Install md2pptx for higher-quality output (tip shown above)."
+            "md2pptx unavailable or produced unusable output, using pandoc "
+            "fallback — quality may differ. Install md2pptx for higher-quality "
+            "output (tip shown above)."
         )
         logger.warning(warning_msg)
         cmd = ["pandoc", str(input_path), "-o", str(output_path)]
@@ -211,10 +252,17 @@ class MD2PPTXConverter(BaseConverter):
                     result.returncode, stderr_summary or "<no stderr>",
                 )
                 detail = f": {stderr_summary}" if stderr_summary else ""
+                md2pptx_error = f"md2pptx exit {result.returncode}{detail}"
+                if shutil.which("pandoc") is not None:
+                    logger.warning(
+                        "md2pptx failed (exit %s); falling back to pandoc",
+                        result.returncode,
+                    )
+                    return self._convert_via_pandoc(input_path, output_path)
                 return ConversionResult(
                     output_path=output_path,
                     success=False,
-                    errors=[f"md2pptx exit {result.returncode}{detail}"],
+                    errors=[md2pptx_error],
                 )
             if result.stderr:
                 logger.warning(f"md2pptx stderr: {result.stderr}")
@@ -227,6 +275,14 @@ class MD2PPTXConverter(BaseConverter):
                     success=False,
                     errors=artifact_errors,
                 )
+
+            content_ok, content_reason = _pptx_has_content(output_path)
+            if not content_ok:
+                logger.warning(
+                    "md2pptx produced unusable PPTX (%s); falling back to pandoc",
+                    content_reason,
+                )
+                return self._convert_via_pandoc(input_path, output_path)
 
             return ConversionResult(
                 output_path=output_path,

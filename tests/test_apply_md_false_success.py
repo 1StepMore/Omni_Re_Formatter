@@ -206,7 +206,11 @@ class TestChannelsCheckReturnCode:
         md = tmp_path / "input.md"
         md.write_text("# Title\n", encoding="utf-8")
         output = tmp_path / "out.pptx"
-        mock_which.return_value = "/usr/bin/md2pptx"
+        # ORF#181: rc != 0 now tries the pandoc fallback. Keep this test on the
+        # no-fallback failure path by making pandoc unavailable.
+        mock_which.side_effect = lambda name: (
+            "/usr/bin/md2pptx" if name == "md2pptx" else None
+        )
         mock_run.return_value = MagicMock(
             returncode=2, stdout="", stderr="md2pptx exploded"
         )

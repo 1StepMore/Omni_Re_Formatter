@@ -1,6 +1,7 @@
 """MD to PPTX channel tests."""
 
 import shutil
+import zipfile
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
@@ -8,6 +9,24 @@ import pytest
 from conftest import write_minimal_artifact
 from orf.channels.md2pptx import MD2PPTXConverter
 from orf.converters.base import ConversionResult
+
+_SLIDE_XML_TEMPLATE = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+    'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
+    '<p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>{text}</a:t>'
+    "</a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"
+)
+
+
+def _write_content_pptx(path: Path) -> None:
+    """Write a minimal PPTX with one slide and text (ORF#181 content check)."""
+    write_minimal_artifact(path, "pptx")
+    with zipfile.ZipFile(path, "a") as archive:
+        archive.writestr(
+            "ppt/slides/slide1.xml",
+            _SLIDE_XML_TEMPLATE.format(text="placeholder"),
+        )
 
 
 # E2E-79: convert() does a shutil.which() pre-flight before subprocess.run,
@@ -64,7 +83,7 @@ class TestMD2PPTXConverter:
         output = tmp_path / "output.pptx"
 
         def fake_run(cmd, **kwargs):
-            write_minimal_artifact(cmd[-1], "pptx")
+            _write_content_pptx(Path(cmd[-1]))
             return MagicMock(returncode=0, stdout="", stderr="")
 
         mock_run.side_effect = fake_run
@@ -189,7 +208,7 @@ class TestMD2PPTXConverter:
             return None
 
         def fake_run(cmd, **kwargs):
-            write_minimal_artifact(cmd[-1], "pptx")
+            _write_content_pptx(Path(cmd[-1]))
             return CompletedProcess(cmd, 0, stdout="", stderr="")
 
         with patch.object(md2pptx_mod.shutil, "which", side_effect=fake_which), \
