@@ -13,6 +13,7 @@ import os
 import threading
 import time
 
+from orf.errors_contract import error_contract_fields
 from orf.mcp._errors import RATE_LIMITED
 
 __all__ = ["TokenBucket", "check_rate_limit", "rate_limit_failure_response"]
@@ -82,4 +83,5 @@ def rate_limit_failure_response() -> dict:
         "success": False,
         "error_code": RATE_LIMITED,
         "message": "Rate limit exceeded.",
+        **error_contract_fields(RATE_LIMITED),
     }

@@ -96,7 +96,10 @@ class TestCommonHelpers:
         from orf.mcp.common import error_response
         resp = error_response("TEST_CODE", "test message")
         assert resp["success"] is False
-        assert resp["error"] == {"code": "TEST_CODE", "message": "test message"}
+        assert resp["error"]["code"] == "TEST_CODE"
+        assert resp["error"]["message"] == "test message"
+        assert resp["error"]["fix_hint"]
+        assert isinstance(resp["error"]["retryable"], bool)
         assert resp["error_code"] == "TEST_CODE"
         assert resp["message"] == "test message"
 
@@ -124,12 +127,18 @@ class TestCommonHelpers:
             "success": False,
             "errors": [{"code": "E001", "message": "Something failed"}],
         })
-        assert resp["error"] == {"code": "E001", "message": "Something failed"}
+        assert resp["error"]["code"] == "E001"
+        assert resp["error"]["message"] == "Something failed"
+        assert resp["error"]["fix_hint"]
+        assert isinstance(resp["error"]["retryable"], bool)
 
     def test_augment_error_fallback(self) -> None:
         from orf.mcp.common import augment_error
         resp = augment_error({"success": False})
-        assert resp["error"] == {"code": "ORF_ERROR", "message": "Unknown error"}
+        assert resp["error"]["code"] == "ORF_ERROR"
+        assert resp["error"]["message"] == "Unknown error"
+        assert resp["error"]["fix_hint"]
+        assert isinstance(resp["error"]["retryable"], bool)
 
     def test_mcp_scrub_env_keys_content(self) -> None:
         from orf.mcp.common import MCP_SCRUB_ENV_KEYS

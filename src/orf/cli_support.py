@@ -188,13 +188,21 @@ def _clear_orf_cache() -> int:
 
 def _error_item_to_dict(e: Any) -> dict[str, Any]:
     """Normalize error items (ErrorDetail or str) to dict for JSON output."""
+    from orf.errors_contract import error_contract_fields
+
     if hasattr(e, 'code'):
         return {
             'code': e.code,
             'message': e.message,
             'recovery_strategy': e.recovery_strategy.value if e.recovery_strategy else None,
+            **error_contract_fields(e.code),
         }
-    return {'code': 'UNKNOWN', 'message': str(e), 'recovery_strategy': None}
+    return {
+        'code': 'UNKNOWN',
+        'message': str(e),
+        'recovery_strategy': None,
+        **error_contract_fields('UNKNOWN'),
+    }
 
 
 def _error_item_to_str(e: Any) -> str:

@@ -19,6 +19,7 @@ from orf.parsers.frontmatter import (
     FrontmatterParseError,
 )
 from orf.error_handlers.conversion_error import FormatDetectionError
+from orf.errors_contract import error_contract_fields
 from orf.logging import get_logger
 
 logger = get_logger("cli")
@@ -74,6 +75,7 @@ def _emit_json_error(code: str, message: str) -> None:
                         "code": code,
                         "message": message,
                         "recovery_strategy": None,
+                        **error_contract_fields(code),
                     }
                 ],
                 "warnings": [],
@@ -575,7 +577,13 @@ def apply_md(
                     {
                         "success": False,
                         "output_path": str(output_path),
-                        "errors": [{"code": "OUTPUT_MISSING", "message": missing_message}],
+                        "errors": [
+                            {
+                                "code": "OUTPUT_MISSING",
+                                "message": missing_message,
+                                **error_contract_fields("OUTPUT_MISSING"),
+                            }
+                        ],
                         "warnings": [
                             _warning_item_to_dict(w) for w in result.warnings
                         ],
@@ -604,7 +612,11 @@ def apply_md(
                             "success": False,
                             "output_path": str(output_path),
                             "errors": [
-                                {"code": "OUTPUT_NOT_WRITABLE", "message": message}
+                                {
+                                    "code": "OUTPUT_NOT_WRITABLE",
+                                    "message": message,
+                                    **error_contract_fields("OUTPUT_NOT_WRITABLE"),
+                                }
                             ],
                             "warnings": [],
                             "metadata": {},

@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
+from orf.errors_contract import error_contract_fields
 from orf.mcp._errors import (
     INLINE_CONTENT_WRITE_FAILED,
     INLINE_REFERENCE_DOC_WRITE_FAILED,
@@ -67,6 +68,7 @@ def apply_md(
                 "code": MISSING_INPUT,
                 "message": "Either input_md (path) or content (inline markdown) is required.",
                 "recovery_strategy": None,
+                **error_contract_fields(MISSING_INPUT),
             }],
             "warnings": [],
             "metadata": {},
@@ -79,6 +81,7 @@ def apply_md(
                 "code": MUTUALLY_EXCLUSIVE,
                 "message": "input_md and content are mutually exclusive — supply one, not both.",
                 "recovery_strategy": None,
+                **error_contract_fields(MUTUALLY_EXCLUSIVE),
             }],
             "warnings": [],
             "metadata": {},
@@ -92,6 +95,7 @@ def apply_md(
                 "code": MUTUALLY_EXCLUSIVE,
                 "message": "reference_doc and reference_doc_content are mutually exclusive — supply one, not both.",
                 "recovery_strategy": None,
+                **error_contract_fields(MUTUALLY_EXCLUSIVE),
             }],
             "warnings": [],
             "metadata": {},
@@ -119,6 +123,7 @@ def apply_md(
                     "code": INLINE_CONTENT_WRITE_FAILED,
                     "message": f"Failed to materialize inline content: {e}",
                     "recovery_strategy": None,
+                    **error_contract_fields(INLINE_CONTENT_WRITE_FAILED),
                 }],
                 "warnings": [],
                 "metadata": {},
@@ -156,6 +161,7 @@ def apply_md(
                     "code": INLINE_REFERENCE_DOC_WRITE_FAILED,
                     "message": f"Failed to materialize inline reference_doc: {e}",
                     "recovery_strategy": None,
+                    **error_contract_fields(INLINE_REFERENCE_DOC_WRITE_FAILED),
                 }],
                 "warnings": [],
                 "metadata": {},
@@ -168,7 +174,12 @@ def apply_md(
             return json.dumps(augment_error({
                 "success": False,
                 "output_path": None,
-                "errors": [{"code": PATH_NOT_ALLOWED, "message": result.error, "recovery_strategy": None}],
+                "errors": [{
+                    "code": PATH_NOT_ALLOWED,
+                    "message": result.error,
+                    "recovery_strategy": None,
+                    **error_contract_fields(PATH_NOT_ALLOWED),
+                }],
                 "warnings": [],
                 "metadata": {}
             }))
@@ -180,7 +191,12 @@ def apply_md(
                 return json.dumps(augment_error({
                     "success": False,
                     "output_path": None,
-                    "errors": [{"code": PATH_NOT_ALLOWED, "message": f"context_dir: {cv.error}", "recovery_strategy": None}],
+                    "errors": [{
+                        "code": PATH_NOT_ALLOWED,
+                        "message": f"context_dir: {cv.error}",
+                        "recovery_strategy": None,
+                        **error_contract_fields(PATH_NOT_ALLOWED),
+                    }],
                     "warnings": [],
                     "metadata": {}
                 }))
@@ -194,7 +210,12 @@ def apply_md(
                 return json.dumps(augment_error({
                     "success": False,
                     "output_path": None,
-                    "errors": [{"code": PATH_NOT_ALLOWED, "message": f"output_path: {result_out.error}", "recovery_strategy": None}],
+                    "errors": [{
+                        "code": PATH_NOT_ALLOWED,
+                        "message": f"output_path: {result_out.error}",
+                        "recovery_strategy": None,
+                        **error_contract_fields(PATH_NOT_ALLOWED),
+                    }],
                     "warnings": [],
                     "metadata": {}
                 }))
@@ -206,9 +227,12 @@ def apply_md(
                     return json.dumps(augment_error({
                         "success": False,
                         "output_path": None,
-                        "errors": [{"code": PATH_NOT_ALLOWED,
-                                    "message": f"{path_param}: {pv.error}",
-                                    "recovery_strategy": None}],
+                        "errors": [{
+                            "code": PATH_NOT_ALLOWED,
+                            "message": f"{path_param}: {pv.error}",
+                            "recovery_strategy": None,
+                            **error_contract_fields(PATH_NOT_ALLOWED),
+                        }],
                         "warnings": [],
                         "metadata": {}
                     }))
