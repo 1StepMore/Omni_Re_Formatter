@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 
+from orf.errors_contract import error_contract_fields
 from orf.mcp._errors import AUTH_FAILED
 
 
@@ -21,4 +22,5 @@ def auth_failure_response() -> dict:
         "success": False,
         "error_code": AUTH_FAILED,
         "message": "Authentication failed: auth_token is missing or incorrect.",
+        **error_contract_fields(AUTH_FAILED),
     }

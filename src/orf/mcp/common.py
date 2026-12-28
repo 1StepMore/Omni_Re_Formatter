@@ -16,6 +16,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Optional
 
+from orf.errors_contract import error_contract_fields
 from orf.logging import get_logger
 from orf.mcp._errors import (
     CLI_ERROR,
@@ -105,9 +106,10 @@ def __getattr__(name: str):
 def error_response(code: str, message: str, **extra: Any) -> dict[str, Any]:
     """Standardized error response with backward-compat fields."""
     recovery = recovery_for(code)
+    contract = error_contract_fields(code)
     resp: dict[str, Any] = {
         "success": False,
-        "error": {"code": code, "message": message},
+        "error": {"code": code, "message": message, **contract},
         "error_code": code,
         "message": message,
         "recovery": recovery,
@@ -116,6 +118,7 @@ def error_response(code: str, message: str, **extra: Any) -> dict[str, Any]:
                 "code": code,
                 "message": message,
                 "recovery_strategy": recovery["strategy"],
+                **contract,
             }
         ],
     }
@@ -146,12 +149,25 @@ def augment_error(resp: dict[str, Any]) -> dict[str, Any]:
             }
         else:
             resp["error"] = {"code": ORF_ERROR, "message": "Unknown error"}
+    code = resp["error"].get("code", ORF_ERROR)
+    contract = error_contract_fields(code)
+    if "fix_hint" not in resp["error"]:
+        resp["error"]["fix_hint"] = contract["fix_hint"]
+    if "retryable" not in resp["error"]:
+        resp["error"]["retryable"] = contract["retryable"]
+    for item in resp.get("errors", []) or []:
+        if isinstance(item, dict):
+            item_contract = error_contract_fields(item.get("code", code))
+            if "fix_hint" not in item:
+                item["fix_hint"] = item_contract["fix_hint"]
+            if "retryable" not in item:
+                item["retryable"] = item_contract["retryable"]
     if "error_code" not in resp:
-        resp["error_code"] = resp["error"].get("code", ORF_ERROR)
+        resp["error_code"] = code
     if "message" not in resp:
         resp["message"] = resp["error"].get("message", "Unknown error")
     if "recovery" not in resp:
-        resp["recovery"] = recovery_for(resp["error"].get("code", ORF_ERROR))
+        resp["recovery"] = recovery_for(code)
     return resp
 
 
@@ -196,6 +212,7 @@ def run_cli_command(args: list[str]) -> dict[str, Any]:
                     f"or raise ORF_MCP_TIMEOUT for large documents."
                 ),
                 "recovery_strategy": "retry",
+                **error_contract_fields(CLI_TIMEOUT),
             }],
             "warnings": [],
             "metadata": {}
@@ -210,7 +227,8 @@ def run_cli_command(args: list[str]) -> dict[str, Any]:
             "errors": [{
                 "code": EMPTY_OUTPUT,
                 "message": f"CLI returned empty. stderr: {result.stderr[:500]}",
-                "recovery_strategy": None
+                "recovery_strategy": None,
+                **error_contract_fields(EMPTY_OUTPUT),
             }],
             "warnings": [],
             "metadata": {}
@@ -226,7 +244,8 @@ def run_cli_command(args: list[str]) -> dict[str, Any]:
             "errors": [{
                 "code": JSON_PARSE_ERROR,
                 "message": f"JSON decode failed: {e}. Output: {result.stdout[:500]}",
-                "recovery_strategy": None
+                "recovery_strategy": None,
+                **error_contract_fields(JSON_PARSE_ERROR),
             }],
             "warnings": [],
             "metadata": {}
@@ -242,7 +261,8 @@ def run_cli_command(args: list[str]) -> dict[str, Any]:
             "errors": [{
                 "code": CLI_ERROR,
                 "message": result.stderr or "Unknown error",
-                "recovery_strategy": None
+                "recovery_strategy": None,
+                **error_contract_fields(CLI_ERROR),
             }],
             "warnings": [],
             "metadata": {}

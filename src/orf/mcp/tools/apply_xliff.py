@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
+from orf.errors_contract import error_contract_fields
 from orf.mcp._errors import FILE_PATH_NOT_ALLOWED, MUTUALLY_EXCLUSIVE, PATH_NOT_ALLOWED
 from orf.mcp.auth import auth_failure_response, check_auth
 from orf.mcp.common import (
@@ -59,6 +60,7 @@ def apply_xliff(
                             f"image[{idx}].file_path is not allowed via MCP; "
                             "supply data_base64 instead."
                         ),
+                        **error_contract_fields(FILE_PATH_NOT_ALLOWED),
                     }],
                     "warnings": [],
                     "metadata": {},
@@ -69,7 +71,11 @@ def apply_xliff(
         return json.dumps(augment_error({
             "success": False,
             "output_path": None,
-            "errors": [{"code": PATH_NOT_ALLOWED, "message": f"output_path: {result_out.error}"}],
+            "errors": [{
+                "code": PATH_NOT_ALLOWED,
+                "message": f"output_path: {result_out.error}",
+                **error_contract_fields(PATH_NOT_ALLOWED),
+            }],
             "warnings": [],
             "metadata": {},
         }))
@@ -77,7 +83,11 @@ def apply_xliff(
         return json.dumps(augment_error({
             "success": False,
             "output_path": None,
-            "errors": [{"code": MUTUALLY_EXCLUSIVE, "message": "xliff_path and xliff_content are mutually exclusive"}],
+            "errors": [{
+                "code": MUTUALLY_EXCLUSIVE,
+                "message": "xliff_path and xliff_content are mutually exclusive",
+                **error_contract_fields(MUTUALLY_EXCLUSIVE),
+            }],
             "warnings": [],
             "metadata": {}
         }))
@@ -99,7 +109,11 @@ def apply_xliff(
             return json.dumps(augment_error({
                 "success": False,
                 "output_path": None,
-                "errors": [{"code": PATH_NOT_ALLOWED, "message": result_p.error}],
+                "errors": [{
+                    "code": PATH_NOT_ALLOWED,
+                    "message": result_p.error,
+                    **error_contract_fields(PATH_NOT_ALLOWED),
+                }],
                 "warnings": [],
                 "metadata": {}
             }))
@@ -122,7 +136,11 @@ def apply_xliff(
             return json.dumps(augment_error({
                 "success": False,
                 "output_path": None,
-                "errors": [{"code": PATH_NOT_ALLOWED, "message": f"skeleton_html: {sh_result.error}"}],
+                "errors": [{
+                    "code": PATH_NOT_ALLOWED,
+                    "message": f"skeleton_html: {sh_result.error}",
+                    **error_contract_fields(PATH_NOT_ALLOWED),
+                }],
                 "warnings": [],
                 "metadata": {},
             }))

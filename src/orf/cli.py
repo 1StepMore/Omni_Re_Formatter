@@ -83,6 +83,8 @@ def _require_output_dir(path: Path, *, output_json: bool = False) -> None:
         f"(mkdir -p {path})"
     )
     if output_json:
+        from orf.errors_contract import error_contract_fields
+
         click.echo(
             _safe_json_dumps(
                 {
@@ -93,6 +95,7 @@ def _require_output_dir(path: Path, *, output_json: bool = False) -> None:
                             "code": "OUTPUT_DIR_MISSING",
                             "message": message,
                             "recovery_strategy": None,
+                            **error_contract_fields("OUTPUT_DIR_MISSING"),
                         }
                     ],
                     "warnings": [],
@@ -138,6 +141,8 @@ def _emit_usage_error_json(exc: click.ClickException) -> None:
     stdout envelope, while humans and the existing scenarios read click's
     wording from stderr.
     """
+    from orf.errors_contract import error_contract_fields
+
     click.echo(exc.format_message(), err=True)
     click.echo(
         _safe_json_dumps(
@@ -148,6 +153,7 @@ def _emit_usage_error_json(exc: click.ClickException) -> None:
                         "code": "USAGE_ERROR",
                         "message": exc.format_message(),
                         "hint": _usage_error_hint(exc),
+                        **error_contract_fields("USAGE_ERROR"),
                     }
                 ],
             }

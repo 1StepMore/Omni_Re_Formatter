@@ -7,6 +7,7 @@ from typing import Any, Optional
 
 import click
 
+from orf.errors_contract import error_contract_fields
 from orf.logging import get_logger
 
 logger = get_logger("cli")
@@ -395,7 +396,13 @@ def apply_xliff(
                 click.echo(_safe_json_dumps({
                     "success": False,
                     "output_path": str(output_path),
-                    "errors": [{"code": "JSON_BACKFILL_ERROR", "message": err_msg}],
+                    "errors": [
+                        {
+                            "code": "JSON_BACKFILL_ERROR",
+                            "message": err_msg,
+                            **error_contract_fields("JSON_BACKFILL_ERROR"),
+                        }
+                    ],
                     "warnings": [],
                     "metadata": {},
                 }))
@@ -459,7 +466,11 @@ def apply_xliff(
                         "success": False,
                         "output_path": str(output_path),
                         "errors": [
-                            {"code": "OUTPUT_MISSING", "message": missing_message}
+                            {
+                                "code": "OUTPUT_MISSING",
+                                "message": missing_message,
+                                **error_contract_fields("OUTPUT_MISSING"),
+                            }
                         ],
                         "warnings": [
                             _warning_item_to_dict(w) for w in result.warnings
