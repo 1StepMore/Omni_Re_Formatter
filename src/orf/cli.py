@@ -127,6 +127,8 @@ def _usage_error_hint(exc: click.ClickException) -> str:
         return "合法取值为: " + ", ".join(str(c) for c in param_type.choices)
     if isinstance(param_type, click.Path) and param_type.exists:
         return "检查路径是否存在；相对路径以当前目录为基准"
+    if isinstance(exc, click.NoSuchCommand):
+        return "命令不存在；运行 orf --help 查看可用命令"
     if isinstance(exc, click.NoSuchOption):
         return "运行 orf <command> --help 查看可用选项"
     if isinstance(exc, click.MissingParameter):
@@ -185,14 +187,25 @@ class _OrfGroup(click.Group):
             args = sys.argv[1:]
         args = list(args)
         if not standalone_mode or not _json_requested(args):
-            return super().main(
-                args=args,
-                prog_name=prog_name,
-                complete_var=complete_var,
-                standalone_mode=standalone_mode,
-                windows_expand_args=windows_expand_args,
-                **extra,
-            )
+            try:
+                return super().main(
+                    args=args,
+                    prog_name=prog_name,
+                    complete_var=complete_var,
+                    standalone_mode=False,
+                    windows_expand_args=windows_expand_args,
+                    **extra,
+                )
+            except click.UsageError as exc:
+                exc.show()
+                click.echo(f"提示: {_usage_error_hint(exc)}", err=True)
+                raise SystemExit(exc.exit_code) from None
+            except click.ClickException as exc:
+                exc.show()
+                raise SystemExit(exc.exit_code) from None
+            except click.Abort:
+                click.echo("Aborted!", err=True)
+                raise SystemExit(1) from None
         try:
             return super().main(
                 args=args,

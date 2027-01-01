@@ -82,3 +82,24 @@ def test_usage_error_without_json_keeps_click_output(
     assert result.exit_code == 2
     assert "does not exist" in result.output
     assert "USAGE_ERROR" not in result.output
+
+
+def test_unknown_subcommand_plain_mode_emits_fix_hint(runner: CliRunner) -> None:
+    result = runner.invoke(main, ["no-such-subcommand"])
+
+    assert result.exit_code == 2, result.output
+    assert "No such command" in result.output
+    assert "提示:" in result.stderr
+    assert "orf --help" in result.stderr
+
+
+def test_unknown_subcommand_json_mode_unchanged(runner: CliRunner) -> None:
+    result = runner.invoke(main, ["no-such-subcommand", "--json"])
+
+    assert result.exit_code == 2, result.output
+    payload = json.loads(result.stdout)
+    assert payload["success"] is False
+    error = payload["errors"][0]
+    assert error["code"] == "USAGE_ERROR"
+    assert error["hint"] == "命令不存在；运行 orf --help 查看可用命令"
+    assert error["fix_hint"]
